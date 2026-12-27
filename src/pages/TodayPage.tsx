@@ -1,0 +1,376 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  Compass,
+  Feather,
+  PauseCircle,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { useApp } from '../state/AppContext';
+import type { EntryKind } from '../types/models';
+import { buildResumePrompt } from '../services/contextBuilder';
+import { formatFriendlyDate, formatRelativeDays } from '../utils/idAndDate';
+
+const QUICK_KINDS: Array<{ id: EntryKind; label: string }> = [
+  { id: 'thought', label: 'Thought' },
+  { id: 'decision', label: 'Decision' },
+  { id: 'lesson', label: 'Lesson' },
+  { id: 'struggle', label: 'Struggle' },
+  { id: 'experience', label: 'Experience' },
+];
+
+export function TodayPage() {
+  const {
+    data,
+    daysAway,
+    resumeDismissed,
+    dismissResumeCard,
+    neglectedGoals,
+    addEntry,
+    toggleGoalStep,
+    touchGoalReviewed,
+    changeGoalStatus,
+    openReflectWithPrompt,
+    setActiveTab,
+  } = useApp();
+
+  const [quickText, setQuickText] = useState('');
+  const [quickKind, setQuickKind] = useState<EntryKind | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+
+  const showResumeCard = !resumeDismissed && daysAway >= data.settings.absenceThresholdDays;
+
+  const focusedGoals = useMemo(
+    () => data.goals.filter((g) => g.status === 'active' && g.focused).slice(0, 3),
+    [data.goals]
+  );
+
+  const activePrinciples = useMemo(
+    () => data.principles.filter((p) => p.status !== 'retired'),
+    [data.principles]
+  );
+
+  const anchorPrinciple = activePrinciples[0];
+  const quietNeglectedGoal = neglectedGoals[0];
+  const areaMap = useMemo(
+    () => new Map(data.lifeAreas.map((a) => [a.id, a])),
+    [data.lifeAreas]
+  );
+
+  const handleQuickSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickText.trim()) return;
+    setSaving(true);
+    try {
+      await addEntry({ text: quickText, kind: quickKind });
+      setQuickText('');
+      setQuickKind(undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleStartResume = () => {
+    openReflectWithPrompt({
+      kind: 'resume',
+      title: daysAway > 0 ? `Welcome back (${daysAway} days)` : 'Recalibrate & Resume',
+      mode: 'adaptive',
+      starterPrompt: buildResumePrompt(data, daysAway),
+      autoSend: true,
+    });
+  };
+
+  const recentEntry = data.entries[0];
+  const userName = data.settings.userName?.trim();
+  const hour = new Date().getHours();
+  const timeGreeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
+  return (
+    <div className="page-stack">
+      <header className="page-header">
+        <div>
+          <p className="text-xs text-muted" style={{ textTransform: 'uppercase', letterSpacing: '0.08em' }}>
+            {formatFriendlyDate()}
+          </p>
+          <h1 style={{ marginTop: 4 }}>
+            {showResumeCard
+              ? userName
+                ? `Welcome back, ${userName}.`
+                : 'Welcome back.'
+              : userName
+                ? `${timeGreeting}, ${userName}.`
+                : 'Stay close to what matters.'}
+          </h1>
+          <p className="page-subtitle">
+            {showResumeCard
+              ? 'No catching up required. Just pick up the thread from where you are today.'
+              : 'A calm snapshot of your direction, your thoughts, and one small step forward.'}
+          </p>
+        </div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={handleStartResume}>
+          <Compass size={15} />
+          Recalibrate
+        </button>
+      </header>
+
+      {/* Defining Feature: Welcome Back / Resume where I left off */}
+      {showResumeCard && (
+        <section className="card-warm stack-md" aria-label="Resume where you left off">
+          <div className="row-between">
+            <span className="section-label" style={{ color: 'var(--accent-warm)' }}>
+              <Sparkles size={13} /> Welcome back after {daysAway} {daysAway === 1 ? 'day' : 'days'}
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={dismissResumeCard}
+              aria-label="Dismiss welcome back card"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <p className="text-secondary" style={{ fontSize: '0.95rem', lineHeight: 1.6 }}>
+            A pause isn’t a failure. Before jumping into tasks, here is where your life thread
+            last rested:
+          </p>
+
+          <div className="stack-sm" style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
+            {focusedGoals.length > 0 && (
+              <div>
+                <strong>What you were focusing on:</strong>{' '}
+                {focusedGoals.map((g) => g.title).join(' · ')}
+              </div>
+            )}
+            {anchorPrinciple && (
+              <div>
+                <strong>Guiding principle:</strong> “{anchorPrinciple.statement}”
+              </div>
+            )}
+            {recentEntry && (
+              <div>
+                <strong>Last note ({formatRelativeDays(recentEntry.createdAt)}):</strong>{' '}
+                {recentEntry.text.length > 140
+                  ? `${recentEntry.text.slice(0, 140)}…`
+                  : recentEntry.text}
+              </div>
+            )}
+            {neglectedGoals.length > 0 && (
+              <div>
+                <strong>Quietly waiting:</strong> {neglectedGoals.length}{' '}
+                {neglectedGoals.length === 1 ? 'active goal has' : 'active goals have'} not been
+                revisited in a while—decide gently whether to resume, pause, or let go.
+              </div>
+            )}
+          </div>
+
+          <div className="row-wrap" style={{ marginTop: 4 }}>
+            <button type="button" className="btn btn-primary" onClick={handleStartResume}>
+              Start Calm Resume Session
+              <ArrowRight size={15} />
+            </button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={dismissResumeCard}>
+              Maybe later
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Quick Capture */}
+      <form className="card stack-md" onSubmit={handleQuickSave}>
+        <div className="row-between">
+          <span className="section-label">
+            <Feather size={13} /> Quick capture
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setActiveTab('journal')}
+          >
+            Open journal
+          </button>
+        </div>
+
+        <textarea
+          className="textarea"
+          style={{ minHeight: 74 }}
+          placeholder="What’s on your mind right now? A thought, a small lesson, a decision, or just how today feels..."
+          value={quickText}
+          onChange={(e) => setQuickText(e.target.value)}
+        />
+
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <div className="pill-row">
+            {QUICK_KINDS.map((k) => (
+              <button
+                key={k.id}
+                type="button"
+                className={`pill ${quickKind === k.id ? 'active' : ''}`}
+                onClick={() => setQuickKind(quickKind === k.id ? undefined : k.id)}
+              >
+                {k.label}
+              </button>
+            ))}
+          </div>
+          <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !quickText.trim()}>
+            {saving ? 'Saving...' : 'Save note'}
+          </button>
+        </div>
+      </form>
+
+      {/* Current Focus (up to 3 goals) */}
+      <section className="stack-md">
+        <div className="row-between">
+          <span className="section-label">Current focus ({focusedGoals.length}/3)</span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => setActiveTab('direction')}
+          >
+            Manage direction
+          </button>
+        </div>
+
+        {focusedGoals.length === 0 ? (
+          <div className="card-quiet empty-state">
+            <p className="text-sm">
+              Nothing pinned to Today yet. Keep it simple—pick 1 to 3 goals that genuinely matter
+              right now.
+            </p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setActiveTab('direction')}
+            >
+              Choose a focus
+            </button>
+          </div>
+        ) : (
+          <div className="stack-md">
+            {focusedGoals.map((goal) => {
+              const area = goal.lifeAreaId ? areaMap.get(goal.lifeAreaId) : undefined;
+              const openSteps = goal.steps.filter((s) => !s.done);
+              return (
+                <article key={goal.id} className="card stack-sm">
+                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                    <div className="stack-sm" style={{ gap: 4 }}>
+                      <h3>{goal.title}</h3>
+                      {goal.why && (
+                        <p className="text-sm text-muted" style={{ lineHeight: 1.5 }}>
+                          {goal.why}
+                        </p>
+                      )}
+                    </div>
+                    {area && (
+                      <span className="pill" style={{ flexShrink: 0 }}>
+                        <span className="pill-dot" style={{ backgroundColor: area.color }} />
+                        {area.name}
+                      </span>
+                    )}
+                  </div>
+
+                  {openSteps.length > 0 && (
+                    <div style={{ marginTop: 4 }}>
+                      {openSteps.slice(0, 3).map((step) => (
+                        <div key={step.id} className="step-row">
+                          <button
+                            type="button"
+                            className={`step-check ${step.done ? 'done' : ''}`}
+                            onClick={() => toggleGoalStep(goal.id, step.id)}
+                            aria-label={`Mark "${step.text}" done`}
+                          >
+                            {step.done && <Check size={12} strokeWidth={3} />}
+                          </button>
+                          <span className="step-text">{step.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Quiet Drift Notice (at most 1 gentle card) */}
+      {quietNeglectedGoal && (
+        <section className="card-sage stack-sm" aria-label="Gentle check-in">
+          <span className="section-label" style={{ color: 'var(--accent)' }}>
+            Gentle check-in
+          </span>
+          <p className="text-secondary" style={{ fontSize: '0.94rem' }}>
+            You haven’t revisited <strong>{quietNeglectedGoal.title}</strong> since{' '}
+            {formatRelativeDays(quietNeglectedGoal.lastReviewedAt || quietNeglectedGoal.updatedAt).toLowerCase()}
+            . Does it still deserve space in this season?
+          </p>
+          <div className="row-wrap" style={{ marginTop: 4 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() =>
+                openReflectWithPrompt({
+                  kind: 'decision',
+                  title: `Check in: ${quietNeglectedGoal.title}`,
+                  mode: 'thinking_partner',
+                  starterPrompt: `I haven't touched my goal "${quietNeglectedGoal.title}" (Why: ${quietNeglectedGoal.why || 'not written yet'}) for a while. Help me calmly decide whether to keep it, simplify it, pause it, or let it go.`,
+                  autoSend: true,
+                })
+              }
+            >
+              Reflect on it
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() =>
+                changeGoalStatus(
+                  quietNeglectedGoal.id,
+                  'paused',
+                  'Paused gently during a Today check-in.'
+                )
+              }
+            >
+              <PauseCircle size={14} />
+              Pause gently
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => touchGoalReviewed(quietNeglectedGoal.id)}
+            >
+              Still matters
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Anchor Principle */}
+      {anchorPrinciple && (
+        <section className="card-quiet stack-sm">
+          <div className="row-between">
+            <span className="section-label">Principle to remember</span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setActiveTab('direction')}
+            >
+              All principles
+            </button>
+          </div>
+          <p
+            className="font-serif"
+            style={{ fontSize: '1.18rem', lineHeight: 1.5, color: 'var(--text)' }}
+          >
+            “{anchorPrinciple.statement}”
+          </p>
+          {anchorPrinciple.context && (
+            <p className="text-sm text-muted">{anchorPrinciple.context}</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+tsconfig.tsbuildinfo
+
+# Secrets & environment
+.env
+.env.*
+
+# Android local config, binaries & build artifacts
+Stillwater.apk
+*.apk
+*.aab
+*.keystore
+*.jks
+key.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/capacitor-cordova-android-plugins/build/
+android/app/src/main/assets/public/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log

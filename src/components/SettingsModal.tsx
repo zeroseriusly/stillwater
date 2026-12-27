@@ -1,0 +1,443 @@
+import React, { useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Cloud,
+  Download,
+  KeyRound,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useApp } from '../state/AppContext';
+import { testGeminiKey } from '../services/gemini';
+import type { BackupPayload, CurrencyCode, ThemePreference } from '../types/models';
+import { CURRENCY_OPTIONS } from '../utils/currency';
+import { formatShortDate } from '../utils/idAndDate';
+
+export function SettingsModal() {
+  const {
+    settingsOpen,
+    setSettingsOpen,
+    data,
+    secrets,
+    updateSettings,
+    updateSecrets,
+    updateFinance,
+    simulateBreak,
+    reopenOnboarding,
+    downloadBackup,
+    restoreBackup,
+    runGoogleDriveSync,
+    syncing,
+    removeSampleData,
+    resetAllData,
+    showToast,
+  } = useApp();
+
+  const [geminiKey, setGeminiKey] = useState(secrets.geminiApiKey);
+  const [driveClientId, setDriveClientId] = useState(secrets.googleDriveClientId);
+  const [testingKey, setTestingKey] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  if (!settingsOpen) return null;
+
+  const handleSaveSecrets = () => {
+    updateSecrets({ geminiApiKey: geminiKey, googleDriveClientId: driveClientId });
+    setTestResult(null);
+  };
+
+  const handleTestKey = async () => {
+    setTestingKey(true);
+    setTestResult(null);
+    updateSecrets({ geminiApiKey: geminiKey, googleDriveClientId: driveClientId });
+    try {
+      const result = await testGeminiKey(geminiKey, data.settings.geminiModel);
+      setTestResult(result);
+    } finally {
+      setTestingKey(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncError(null);
+    updateSecrets({ geminiApiKey: geminiKey, googleDriveClientId: driveClientId });
+    try {
+      await runGoogleDriveSync();
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : 'Sync did not finish.');
+    }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as BackupPayload;
+      await restoreBackup(parsed, restoreMode);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not read that backup file.');
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setSettingsOpen(false);
+      }}
+    >
+      <div className="modal-panel">
+        <div className="modal-header">
+          <h2>Settings</h2>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setSettingsOpen(false)}
+            aria-label="Close settings"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          {/* Appearance */}
+          <section className="stack-sm">
+            <span className="section-label">Appearance</span>
+            <div className="segmented" style={{ alignSelf: 'flex-start' }}>
+              {(['light', 'dark', 'system'] as ThemePreference[]).map((opt) => (
+                <button
+                  key={opt}
+                  type="button"
+                  className={`segmented-btn ${data.settings.theme === opt ? 'active' : ''}`}
+                  onClick={() => updateSettings({ theme: opt })}
+                >
+                  {opt === 'light' ? 'Warm Paper' : opt === 'dark' ? 'Evening Ink' : 'System'}
+                </button>
+              ))}
+            </div>
+            <div className="field" style={{ maxWidth: 280, marginTop: 6 }}>
+              <label className="field-label" htmlFor="settings-currency">
+                Finance Currency
+              </label>
+              <select
+                id="settings-currency"
+                className="select"
+                value={data.finance.currency}
+                onChange={(e) =>
+                  updateFinance((prev) => ({
+                    ...prev,
+                    currency: e.target.value as CurrencyCode,
+                  }))
+                }
+              >
+                {CURRENCY_OPTIONS.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </section>
+
+          <hr className="divider" />
+
+          {/* Quiet Check-ins */}
+          <section className="stack-md">
+            <span className="section-label">Quiet Check-ins & Welcome Back</span>
+            <div className="row-between" style={{ flexWrap: 'wrap' }}>
+              <div className="field" style={{ flex: 1, minWidth: 160 }}>
+                <label className="field-label" htmlFor="absence-days">
+                  Show Welcome Back after (days away)
+                </label>
+                <input
+                  id="absence-days"
+                  type="number"
+                  min={1}
+                  max={60}
+                  className="input"
+                  value={data.settings.absenceThresholdDays}
+                  onChange={(e) =>
+                    updateSettings({
+                      absenceThresholdDays: Math.max(1, Number(e.target.value) || 3),
+                    })
+                  }
+                />
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: 160 }}>
+                <label className="field-label" htmlFor="stale-days">
+                  Gently notice neglected goals after (days)
+                </label>
+                <input
+                  id="stale-days"
+                  type="number"
+                  min={3}
+                  max={90}
+                  className="input"
+                  value={data.settings.staleGoalDays}
+                  onChange={(e) =>
+                    updateSettings({
+                      staleGoalDays: Math.max(3, Number(e.target.value) || 14),
+                    })
+                  }
+                />
+              </div>
+            </div>
+            <div className="row-wrap">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => simulateBreak(5)}
+              >
+                <Sparkles size={15} />
+                Preview Welcome-Back Experience (5-day break)
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={reopenOnboarding}
+              >
+                Run Let&apos;s Start Setup
+              </button>
+            </div>
+            <p className="field-hint">
+              Re-running Let&apos;s Start adds to your current data and never deletes anything.
+            </p>
+          </section>
+
+          <hr className="divider" />
+
+          {/* Free Google Gemini AI */}
+          <section className="stack-md">
+            <span className="section-label">
+              <KeyRound size={13} /> Free Built-in AI (Google Gemini)
+            </span>
+            <p className="field-hint">
+              Paste your own free key from Google AI Studio (no credit card needed). Your key is
+              saved only on this device—it is never uploaded to Google Drive or included in backups.
+            </p>
+            <div className="field">
+              <label className="field-label" htmlFor="gemini-key-input">
+                Gemini API Key
+              </label>
+              <input
+                id="gemini-key-input"
+                type="password"
+                className="input"
+                placeholder="AIza..."
+                value={geminiKey}
+                onChange={(e) => setGeminiKey(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="gemini-model-select">
+                Model
+              </label>
+              <select
+                id="gemini-model-select"
+                className="select"
+                value={data.settings.geminiModel}
+                onChange={(e) => updateSettings({ geminiModel: e.target.value })}
+              >
+                <option value="gemini-2.5-flash">Gemini 2.5 Flash (Recommended — fast & free)</option>
+                <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash Lite (Lighter & faster)</option>
+                <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
+              </select>
+            </div>
+            <div className="row-wrap">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveSecrets}>
+                Save Key Locally
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={testingKey || !geminiKey.trim()}
+                onClick={handleTestKey}
+              >
+                {testingKey ? 'Testing...' : 'Test Connection'}
+              </button>
+            </div>
+            {testResult && (
+              <p
+                className="text-sm"
+                style={{
+                  color: testResult.ok ? 'var(--accent)' : 'var(--danger)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                {testResult.ok && <CheckCircle2 size={15} />}
+                {testResult.message}
+              </p>
+            )}
+          </section>
+
+          <hr className="divider" />
+
+          {/* Google Drive Sync */}
+          <section className="stack-md">
+            <span className="section-label">
+              <Cloud size={13} /> Google Drive Sync & Backup (Free)
+            </span>
+            <p className="field-hint">
+              Stores a private backup inside your own Google Drive’s hidden app folder so your phone
+              and computer can stay in sync for $0. See <strong>SETUP_GUIDE.md</strong> for the
+              5-minute one-time setup.
+            </p>
+            <div className="field">
+              <label className="field-label" htmlFor="drive-client-id">
+                Google OAuth Client ID (optional)
+              </label>
+              <input
+                id="drive-client-id"
+                type="text"
+                className="input"
+                placeholder="123456-abc...apps.googleusercontent.com"
+                value={driveClientId}
+                onChange={(e) => setDriveClientId(e.target.value)}
+                autoComplete="off"
+              />
+            </div>
+            <div className="row-wrap">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveSecrets}>
+                Save Client ID
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={syncing || !driveClientId.trim()}
+                onClick={handleSyncNow}
+              >
+                <RefreshCw size={14} className={syncing ? 'spin' : ''} />
+                {syncing ? 'Syncing...' : 'Connect & Sync Now'}
+              </button>
+            </div>
+            {data.settings.lastSyncedAt && (
+              <p className="field-hint">
+                Last synced: {formatShortDate(data.settings.lastSyncedAt)}
+                {data.settings.syncStatusMessage ? ` — ${data.settings.syncStatusMessage}` : ''}
+              </p>
+            )}
+            {syncError && (
+              <p className="text-sm" style={{ color: 'var(--danger)' }}>
+                {syncError}
+              </p>
+            )}
+          </section>
+
+          <hr className="divider" />
+
+          {/* Manual Backup */}
+          <section className="stack-md">
+            <span className="section-label">Manual Backup File (.json)</span>
+            <p className="field-hint">
+              Works anytime with zero setup. Download a copy of your life records or restore one on
+              another device.
+            </p>
+            <div className="row-wrap">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={downloadBackup}>
+                <Download size={14} />
+                Download Backup
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Upload size={14} />
+                Restore Backup
+              </button>
+              <select
+                aria-label="Restore mode"
+                className="select"
+                style={{ width: 'auto', padding: '6px 10px', fontSize: '0.82rem' }}
+                value={restoreMode}
+                onChange={(e) => setRestoreMode(e.target.value as 'merge' | 'replace')}
+              >
+                <option value="merge">Merge safely</option>
+                <option value="replace">Replace local</option>
+              </select>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                style={{ display: 'none' }}
+                onChange={handleFileSelected}
+              />
+            </div>
+            {data.settings.lastBackupAt && (
+              <p className="field-hint">
+                Last downloaded: {formatShortDate(data.settings.lastBackupAt)}
+              </p>
+            )}
+          </section>
+
+          <hr className="divider" />
+
+          {/* Data Controls */}
+          <section className="stack-sm">
+            <span className="section-label">Data Controls</span>
+            <div className="row-wrap">
+              {data.settings.hasSampleData && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={removeSampleData}
+                >
+                  <Trash2 size={14} />
+                  Clear sample data
+                </button>
+              )}
+              {!confirmReset ? (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => setConfirmReset(true)}
+                >
+                  <RotateCcw size={14} />
+                  Reset all data
+                </button>
+              ) : (
+                <div className="row-wrap">
+                  <span className="text-sm" style={{ color: 'var(--danger)' }}>
+                    Are you sure?
+                  </span>
+                  <button type="button" className="btn btn-danger btn-sm" onClick={resetAllData}>
+                    Yes, clear everything
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setConfirmReset(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-primary" onClick={() => setSettingsOpen(false)}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

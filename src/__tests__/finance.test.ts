@@ -1,0 +1,323 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeAssetAllocation,
+  computeCashFlow,
+  computeCoreVsSatellite,
+  computeEmergencyFund,
+  computeFinanceStage,
+  computeFreedomRunway,
+  computeMonthlyBills,
+  orderDebtsForPayoff,
+} from '../services/financeStats';
+import { parseProposals } from '../services/proposalParser';
+import { mergePayloads, sanitizeFinanceData } from '../storage/db';
+import {
+  DEFAULT_FINANCE_DATA,
+  DEFAULT_SETTINGS,
+  type FinanceData,
+  type StillwaterData,
+} from '../types/models';
+import { formatMoney } from '../utils/currency';
+
+function makeFinance(overrides: Partial<FinanceData> = {}): FinanceData {
+  return {
+    ...DEFAULT_FINANCE_DATA,
+    protection: { ...DEFAULT_FINANCE_DATA.protection },
+    ...overrides,
+  };
+}
+
+describe('finance 3-stage x 3-pillar strategist engine', () => {
+  it('computes cash flow leftover and savings rate', () => {
+    const cf = computeCashFlow(
+      makeFinance({ monthlyIncome: 50000, monthlyNeeds: 25000, monthlyWants: 10000 })
+    );
+    expect(cf.totalOut).toBe(35000);
+    expect(cf.leftover).toBe(15000);
+    expect(cf.savingsRatePct).toBe(30);
+  });
+
+  it('computes emergency fund months covered and falls back to flagged accounts', () => {
+    const ef = computeEmergencyFund(
+      makeFinance({
+        monthlyNeeds: 20000,
+        emergencyFundCurrent: 0,
+        emergencyFundTargetMonths: 6,
+        accounts: [
+          {
+            id: 'a1',
+            name: 'Savings',
+            category: 'cash',
+            balance: 60000,
+            isEmergencyFund: true,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+    expect(ef.current).toBe(60000);
+    expect(ef.monthsCovered).toBe(3);
+    expect(ef.targetAmount).toBe(120000);
+    expect(ef.progressPct).toBe(50);
+  });
+
+  it('computes recurring bills converting yearly to monthly and skipping paused ones', () => {
+    const bills = computeMonthlyBills(
+      makeFinance({
+        bills: [
+          {
+            id: 'b1',
+            name: 'Internet',
+            amount: 1000,
+            frequency: 'monthly',
+            essential: true,
+            active: true,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'b2',
+            name: 'Annual App',
+            amount: 1200,
+            frequency: 'yearly',
+            essential: false,
+            active: true,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+          {
+            id: 'b3',
+            name: 'Paused Gym',
+            amount: 2000,
+            frequency: 'monthly',
+            essential: false,
+            active: false,
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+      })
+    );
+    expect(bills.essentialMonthly).toBe(1000);
+    expect(bills.optionalMonthly).toBe(100);
+    expect(bills.totalMonthly).toBe(1100);
+  });
+
+  it('computes asset allocation, core vs satellite, and currency formatting', () => {
+    const accounts = [
+      {
+        id: 'a1',
+        name: 'Bank',
+        category: 'cash' as const,
+        balance: 25000,
+        isEmergencyFund: true,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'a2',
+        name: 'Index',
+        category: 'index_funds' as const,
+        balance: 55000,
+        isEmergencyFund: false,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'a3',
+        name: 'Individual Stocks',
+        category: 'stocks' as const,
+        balance: 20000,
+        isEmergencyFund: false,
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+    const alloc = computeAssetAllocation(accounts);
+    expect(alloc[0].category).toBe('index_funds');
+    expect(alloc[0].pct).toBe(55);
+
+    const cs = computeCoreVsSatellite(accounts);
+    expect(cs.corePct).toBe(80);
+    expect(cs.satellitePct).toBe(20);
+
+    expect(formatMoney(100000, 'INR')).toContain('1,00,000');
+    expect(formatMoney(1000, 'USD')).toContain('$1,000');
+  });
+
+  it('orders debts for Avalanche and Snowball payoff strategies', () => {
+    const debts = [
+      { id: 'd1', name: 'Small Low APR', balance: 15000, monthlyPayment: 1000, interestRate: 10, updatedAt: '' },
+      { id: 'd2', name: 'Big High APR', balance: 80000, monthlyPayment: 4000, interestRate: 24, updatedAt: '' },
+    ];
+    expect(orderDebtsForPayoff(debts, 'avalanche').map((d) => d.id)).toEqual(['d2', 'd1']);
+    expect(orderDebtsForPayoff(debts, 'snowball').map((d) => d.id)).toEqual(['d1', 'd2']);
+  });
+
+  it('computes Freedom Runway & FI Horizon targets', () => {
+    const runway = computeFreedomRunway(
+      makeFinance({
+        monthlyNeeds: 20000,
+        monthlyWants: 10000,
+        fiMultiplier: 25,
+        accounts: [
+          {
+            id: 'a1',
+            name: 'Index',
+            category: 'index_funds',
+            balance: 480000,
+            isEmergencyFund: false,
+            updatedAt: '',
+          },
+        ],
+      })
+    );
+    expect(runway.yearsOfNeedsFunded).toBeCloseTo(2.0);
+    expect(runway.baseFiTarget).toBe(6000000);
+    expect(runway.baseFiPct).toBe(8);
+    expect(runway.fullFiTarget).toBe(9000000);
+  });
+
+  it('migrates legacy basic/intermediate/advanced levels with zero data loss', () => {
+    expect(sanitizeFinanceData({ level: 'basic' }).level).toBe('stage1');
+    expect(sanitizeFinanceData({ level: 'intermediate' }).level).toBe('stage2');
+    expect(sanitizeFinanceData({ level: 'advanced' }).level).toBe('stage3');
+    expect(sanitizeFinanceData({}).toxicAprThreshold).toBe(17);
+
+    const local: StillwaterData = {
+      lifeAreas: [],
+      principles: [],
+      goals: [],
+      entries: [],
+      reflections: [],
+      settings: { ...DEFAULT_SETTINGS },
+      finance: makeFinance({
+        updatedAt: '2026-12-05T00:00:00.000Z',
+        monthlyIncome: 60000,
+        bills: [
+          {
+            id: 'bill_local',
+            name: 'Internet',
+            amount: 900,
+            frequency: 'monthly',
+            essential: true,
+            active: true,
+            updatedAt: '2026-12-05T00:00:00.000Z',
+          },
+        ],
+      }),
+    };
+
+    const remoteOld = {
+      lifeAreas: [],
+      principles: [],
+      goals: [],
+      entries: [],
+      reflections: [],
+      settings: { ...DEFAULT_SETTINGS },
+      finance: undefined as unknown as FinanceData,
+    } as StillwaterData;
+
+    const merged = mergePayloads(local, remoteOld);
+    expect(merged.finance.monthlyIncome).toBe(60000);
+    expect(merged.finance.bills).toHaveLength(1);
+    expect(merged.finance.level).toBe('stage1');
+  });
+
+  it('parses all finance AI proposal types including update_protection_shield', () => {
+    const raw = `Updated your finance picture!
+
+\`\`\`stillwater-proposals
+[
+  { "type": "update_finance_cashflow", "summary": "Update cash flow", "payload": { "monthlyIncome": 60000, "monthlyNeeds": 28000 } },
+  { "type": "update_protection_shield", "summary": "Mark health insurance active", "payload": { "healthInsurance": true, "termLifeStatus": "no_dependents" } },
+  { "type": "add_finance_account", "summary": "Add Savings ₹1,00,000", "payload": { "name": "Savings", "category": "cash", "balance": 100000 } },
+  { "type": "add_finance_debt", "summary": "Add Loan ₹50,000", "payload": { "name": "Loan", "balance": 50000, "monthlyPayment": 5000 } },
+  { "type": "add_recurring_bill", "summary": "Add Music App ₹199/mo", "payload": { "name": "Music App", "amount": 199, "frequency": "monthly", "essential": false } },
+  { "type": "log_finance_decision", "summary": "Bought refurbished laptop", "payload": { "title": "Refurbished laptop", "amount": 35000, "reasoning": "Needed for work without taking debt." } }
+]
+\`\`\``;
+
+    const { cleanText, proposals } = parseProposals(raw);
+    expect(cleanText).toBe('Updated your finance picture!');
+    expect(proposals.map((p) => p.type)).toEqual([
+      'update_finance_cashflow',
+      'update_protection_shield',
+      'add_finance_account',
+      'add_finance_debt',
+      'add_recurring_bill',
+      'log_finance_decision',
+    ]);
+  });
+
+  it('qualifies Stage 1 -> Stage 2 -> Stage 3 across all 3 pillars with >17% APR default cutoff', () => {
+    // Empty -> Stage 1
+    expect(computeFinanceStage(makeFinance()).earnedStage).toBe('stage1');
+
+    // Stage 1 met (Abled positive cash flow + Safe debts confirmed + Safe 1+ mo buffer + Successful >=10% saved)
+    const s2 = computeFinanceStage(
+      makeFinance({
+        monthlyIncome: 50000,
+        monthlyNeeds: 25000,
+        monthlyWants: 10000,
+        emergencyFundCurrent: 30000,
+        noDebtsConfirmed: true,
+      })
+    );
+    expect(s2.earnedStage).toBe('stage2');
+    expect(s2.qualifiedStage2).toBe(true);
+    expect(s2.qualifiedStage3).toBe(false);
+
+    // Loan at 15% APR passes default 17% cutoff!
+    const okMarketLoan = computeFinanceStage(
+      makeFinance({
+        monthlyIncome: 50000,
+        monthlyNeeds: 25000,
+        monthlyWants: 10000,
+        emergencyFundCurrent: 150000,
+        emergencyFundTargetMonths: 6,
+        toxicAprThreshold: 17,
+        protection: {
+          healthInsurance: true,
+          termLifeStatus: 'no_dependents',
+          nomineesUpdated: true,
+          emergencyDocsReady: false,
+        },
+        snapshots: [
+          { id: 's1', assets: 250000, debts: 50000, netWorth: 200000, note: '', createdAt: '', updatedAt: '' },
+        ],
+        debts: [
+          { id: 'd1', name: 'Market loan', balance: 50000, monthlyPayment: 4000, interestRate: 15, updatedAt: '' },
+        ],
+        accounts: [
+          { id: 'a1', name: 'Index Fund', category: 'index_funds', balance: 100000, isEmergencyFund: false, updatedAt: '' },
+        ],
+      })
+    );
+    expect(okMarketLoan.toxicDebts).toHaveLength(0);
+    expect(okMarketLoan.earnedStage).toBe('stage3');
+
+    // Loan at 18% APR blocks Stage 3!
+    const blockedByToxicDebt = computeFinanceStage(
+      makeFinance({
+        monthlyIncome: 50000,
+        monthlyNeeds: 25000,
+        monthlyWants: 10000,
+        emergencyFundCurrent: 150000,
+        emergencyFundTargetMonths: 6,
+        toxicAprThreshold: 17,
+        protection: {
+          healthInsurance: true,
+          termLifeStatus: 'no_dependents',
+          nomineesUpdated: true,
+          emergencyDocsReady: false,
+        },
+        snapshots: [
+          { id: 's1', assets: 250000, debts: 50000, netWorth: 200000, note: '', createdAt: '', updatedAt: '' },
+        ],
+        debts: [
+          { id: 'd1', name: 'Card loan', balance: 50000, monthlyPayment: 4000, interestRate: 18, updatedAt: '' },
+        ],
+        accounts: [
+          { id: 'a1', name: 'Index Fund', category: 'index_funds', balance: 100000, isEmergencyFund: false, updatedAt: '' },
+        ],
+      })
+    );
+    expect(blockedByToxicDebt.toxicDebts).toHaveLength(1);
+    expect(blockedByToxicDebt.earnedStage).toBe('stage2');
+  });
+});
