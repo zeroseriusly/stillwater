@@ -7,6 +7,7 @@ import type {
   FinanceDebt,
   FinanceLevel,
   InterestRateBasis,
+  RecurringBill,
 } from '../types/models';
 
 export type FinancePillar = 'Abled' | 'Safe' | 'Successful';
@@ -226,13 +227,22 @@ export function computeNetWorth(finance: FinanceData) {
   };
 }
 
+export function computeBillMonthlyAmount(bill: RecurringBill): number {
+  const amt = Number(bill.amount) || 0;
+  if (bill.frequency === 'yearly') return amt / 12;
+  if (bill.frequency === 'prepaid') {
+    const days = Math.max(1, Math.round(Number(bill.validityDays) || 28));
+    return amt * (365 / 12 / days);
+  }
+  return amt;
+}
+
 export function computeMonthlyBills(finance: FinanceData) {
   let essentialMonthly = 0;
   let optionalMonthly = 0;
   for (const bill of finance.bills) {
     if (!bill.active) continue;
-    const monthly =
-      bill.frequency === 'yearly' ? (Number(bill.amount) || 0) / 12 : Number(bill.amount) || 0;
+    const monthly = computeBillMonthlyAmount(bill);
     if (bill.essential) {
       essentialMonthly += monthly;
     } else {

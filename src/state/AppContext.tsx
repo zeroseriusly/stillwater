@@ -1442,7 +1442,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         case 'add_recurring_bill': {
           const name = typeof p.name === 'string' ? p.name.trim() : proposal.summary;
           const amount = Number.isFinite(Number(p.amount)) ? Math.max(0, Number(p.amount)) : 0;
-          const frequency: 'monthly' | 'yearly' = p.frequency === 'yearly' ? 'yearly' : 'monthly';
+          const frequency: 'monthly' | 'yearly' | 'prepaid' =
+            p.frequency === 'yearly'
+              ? 'yearly'
+              : p.frequency === 'prepaid'
+                ? 'prepaid'
+                : 'monthly';
+          const validityDays =
+            frequency === 'prepaid' && Number.isFinite(Number(p.validityDays))
+              ? Math.max(1, Math.round(Number(p.validityDays)))
+              : frequency === 'prepaid'
+                ? 28
+                : undefined;
+          const nextDueDate =
+            typeof p.nextDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.nextDueDate.trim())
+              ? p.nextDueDate.trim()
+              : undefined;
           await updateFinance((prev) => ({
             ...prev,
             bills: [
@@ -1452,6 +1467,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 name,
                 amount,
                 frequency,
+                validityDays,
+                nextDueDate,
                 essential: Boolean(p.essential),
                 active: true,
                 updatedAt: nowIso(),

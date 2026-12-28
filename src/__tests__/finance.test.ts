@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceDueDate,
   computeAssetAllocation,
+  computeBillMonthlyAmount,
   computeCashFlow,
   computeCoreVsSatellite,
   computeDebtCycleInfo,
@@ -425,5 +426,50 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     expect(advanceDueDate('2026-12-15', 'monthly')).toBe('2027-01-15');
     expect(daysUntilDate('2026-12-31', new Date(2026, 11, 28))).toBe(3);
     expect(daysUntilDate('2026-12-25', new Date(2026, 11, 28))).toBe(-3);
+  });
+
+  it('computes monthly equivalent cost for active and paused prepaid recharges', () => {
+    const sim28 = {
+      id: 'b_pre_28',
+      name: 'Mobile SIM',
+      amount: 299,
+      frequency: 'prepaid' as const,
+      validityDays: 28,
+      nextDueDate: '2026-12-31',
+      essential: true,
+      active: true,
+      updatedAt: '',
+    };
+    const sim84 = {
+      id: 'b_pre_84',
+      name: 'Backup SIM',
+      amount: 840,
+      frequency: 'prepaid' as const,
+      validityDays: 84,
+      essential: false,
+      active: true,
+      updatedAt: '',
+    };
+    const simPaused = {
+      id: 'b_pre_paused',
+      name: 'Paused SIM',
+      amount: 299,
+      frequency: 'prepaid' as const,
+      validityDays: 28,
+      essential: false,
+      active: false,
+      updatedAt: '',
+    };
+
+    const expected28 = 299 * (365 / 12 / 28);
+    const expected84 = 840 * (365 / 12 / 84);
+    expect(computeBillMonthlyAmount(sim28)).toBeCloseTo(expected28, 2);
+    expect(computeBillMonthlyAmount(sim84)).toBeCloseTo(expected84, 2);
+
+    const summary = computeMonthlyBills(makeFinance({ bills: [sim28, sim84, simPaused] }));
+    expect(summary.essentialMonthly).toBeCloseTo(expected28, 2);
+    expect(summary.optionalMonthly).toBeCloseTo(expected84, 2);
+    expect(summary.totalMonthly).toBeCloseTo(expected28 + expected84, 2);
+    expect(advanceDueDate('2026-12-31', 'every_n_days', 28)).toBe('2027-01-28');
   });
 });

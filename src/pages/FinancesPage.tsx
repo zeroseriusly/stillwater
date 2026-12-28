@@ -20,6 +20,7 @@ import {
   advanceDueDate,
   ASSET_CATEGORY_META,
   computeAssetAllocation,
+  computeBillMonthlyAmount,
   computeCashFlow,
   computeCoreVsSatellite,
   computeDebtCycleInfo,
@@ -36,12 +37,14 @@ import {
 import type {
   AIMode,
   AssetCategory,
+  BillFrequency,
   CurrencyCode,
   DebtRepaymentType,
   DebtScheduleType,
   FinanceDebt,
   FinanceLevel,
   InterestRateBasis,
+  RecurringBill,
 } from '../types/models';
 import { CURRENCY_OPTIONS, formatMoney, getCurrencySymbol } from '../utils/currency';
 import { createId, formatShortDate, nowIso, safeCopyText } from '../utils/idAndDate';
@@ -157,7 +160,9 @@ export function FinancesPage() {
   const [showBillForm, setShowBillForm] = useState(false);
   const [billName, setBillName] = useState('');
   const [billAmount, setBillAmount] = useState('');
-  const [billFreq, setBillFreq] = useState<'monthly' | 'yearly'>('monthly');
+  const [billFreq, setBillFreq] = useState<BillFrequency>('monthly');
+  const [billValidityDays, setBillValidityDays] = useState('28');
+  const [billDueDate, setBillDueDate] = useState('');
   const [billEssential, setBillEssential] = useState(false);
 
   const [showGoalForm, setShowGoalForm] = useState(false);
@@ -192,7 +197,9 @@ export function FinancesPage() {
   const [editingBillId, setEditingBillId] = useState<string | null>(null);
   const [edBillName, setEdBillName] = useState('');
   const [edBillAmt, setEdBillAmt] = useState('');
-  const [edBillFreq, setEdBillFreq] = useState<'monthly' | 'yearly'>('monthly');
+  const [edBillFreq, setEdBillFreq] = useState<BillFrequency>('monthly');
+  const [edBillValidityDays, setEdBillValidityDays] = useState('28');
+  const [edBillDueDate, setEdBillDueDate] = useState('');
   const [edBillEss, setEdBillEss] = useState(false);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
@@ -360,6 +367,15 @@ export function FinancesPage() {
     e.preventDefault();
     if (!billName.trim()) return;
     const ts = nowIso();
+    const validityDays =
+      billFreq === 'prepaid'
+        ? Math.max(1, Math.round(Number(billValidityDays) || 28))
+        : undefined;
+    const nextDueDate =
+      billFreq === 'prepaid' && /^\d{4}-\d{2}-\d{2}$/.test(billDueDate.trim())
+        ? billDueDate.trim()
+        : undefined;
+
     await updateFinance((prev) => ({
       ...prev,
       bills: [
@@ -369,6 +385,8 @@ export function FinancesPage() {
           name: billName.trim(),
           amount: parseAmount(billAmount),
           frequency: billFreq,
+          validityDays,
+          nextDueDate,
           essential: billEssential,
           active: true,
           updatedAt: ts,
@@ -378,9 +396,24 @@ export function FinancesPage() {
     setBillName('');
     setBillAmount('');
     setBillFreq('monthly');
+    setBillValidityDays('28');
+    setBillDueDate('');
     setBillEssential(false);
     setShowBillForm(false);
-    showToast('Recurring bill added.');
+    showToast(billFreq === 'prepaid' ? 'Prepaid recharge added.' : 'Recurring bill added.');
+  };
+
+  const handleMarkRecharged = async (bill: RecurringBill) => {
+    const days = Math.max(1, Math.round(Number(bill.validityDays) || 28));
+    const nextDueDate = advanceDueDate(bill.nextDueDate, 'every_n_days', days);
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      bills: prev.bills.map((item) =>
+        item.id === bill.id ? { ...item, nextDueDate, updatedAt: ts } : item
+      ),
+    }));
+    showToast(`Marked recharged — next due ${nextDueDate}.`);
   };
 
   const handleAddFinancialGoal = async (e: React.FormEvent) => {
@@ -504,6 +537,15 @@ export function FinancesPage() {
   const handleUpdateBill = async (id: string) => {
     if (!edBillName.trim()) return;
     const ts = nowIso();
+    const validityDays =
+      edBillFreq === 'prepaid'
+        ? Math.max(1, Math.round(Number(edBillValidityDays) || 28))
+        : undefined;
+    const nextDueDate =
+      edBillFreq === 'prepaid' && /^\d{4}-\d{2}-\d{2}$/.test(edBillDueDate.trim())
+        ? edBillDueDate.trim()
+        : undefined;
+
     await updateFinance((prev) => ({
       ...prev,
       bills: prev.bills.map((b) =>
@@ -513,6 +555,8 @@ export function FinancesPage() {
               name: edBillName.trim(),
               amount: parseAmount(edBillAmt),
               frequency: edBillFreq,
+              validityDays,
+              nextDueDate,
               essential: edBillEss,
               updatedAt: ts,
             }
@@ -1127,7 +1171,11 @@ export function FinancesPage() {
             <div className="stat-grid">
               <input
                 className="input"
-                placeholder="Bill or subscription name"
+                placeholder={
+                  billFreq === 'prepaid'
+                    ? 'Name (e.g. Mobile SIM, Wi-Fi pack)'
+                    : 'Bill or subscription name'
+                }
                 value={billName}
                 onChange={(e) => setBillName(e.target.value)}
                 required
@@ -1142,14 +1190,72 @@ export function FinancesPage() {
                 required
               />
               <select
+                aria-label="Bill frequency"
                 className="select"
                 value={billFreq}
-                onChange={(e) => setBillFreq(e.target.value as 'monthly' | 'yearly')}
+                onChange={(e) => setBillFreq(e.target.value as BillFrequency)}
               >
                 <option value="monthly">Monthly</option>
                 <option value="yearly">Yearly</option>
+                <option value="prepaid">Prepaid Recharge</option>
               </select>
+              {billFreq === 'prepaid' && (
+                <>
+                  <input
+                    type="number"
+                    min={1}
+                    max={730}
+                    className="input"
+                    aria-label="Validity in days"
+                    placeholder="Validity (days), e.g. 28"
+                    value={billValidityDays}
+                    onChange={(e) => setBillValidityDays(e.target.value)}
+                  />
+                  <input
+                    type="date"
+                    className="input"
+                    aria-label="Next recharge date"
+                    title="Next recharge date (optional)"
+                    value={billDueDate}
+                    onChange={(e) => setBillDueDate(e.target.value)}
+                  />
+                </>
+              )}
             </div>
+            {billFreq === 'prepaid' && (
+              <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                {['28', '56', '84', '365'].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    className={`pill ${billValidityDays === preset ? 'active' : ''}`}
+                    style={{ cursor: 'pointer', fontSize: '0.72rem', padding: '2px 9px' }}
+                    onClick={() => setBillValidityDays(preset)}
+                  >
+                    {preset}d
+                  </button>
+                ))}
+                {parseAmount(billAmount) > 0 && (
+                  <span className="text-xs text-muted">
+                    ≈{fmt(
+                      Math.round(
+                        computeBillMonthlyAmount({
+                          id: 'preview',
+                          name: '',
+                          amount: parseAmount(billAmount),
+                          frequency: 'prepaid',
+                          validityDays: Math.max(1, Math.round(Number(billValidityDays) || 28)),
+                          essential: false,
+                          active: true,
+                          updatedAt: '',
+                        })
+                      )
+                    )}
+                    /mo
+                  </span>
+                )}
+              </div>
+            )}
             <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
               <input
                 type="checkbox"
@@ -1178,60 +1284,114 @@ export function FinancesPage() {
             No recurring bills recorded yet. Adding fixed subscriptions makes hidden leaks visible.
           </p>
         ) : (
-          fin.bills.map((b) =>
-            editingBillId === b.id ? (
-              <div key={b.id} className="card-quiet stack-sm">
-                <div className="stat-grid">
-                  <input
-                    className="input"
-                    value={edBillName}
-                    onChange={(e) => setEdBillName(e.target.value)}
-                    placeholder="Bill name"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    className="input"
-                    value={edBillAmt}
-                    onChange={(e) => setEdBillAmt(e.target.value)}
-                    placeholder={`Amount (${sym})`}
-                  />
-                  <select
-                    aria-label="Edit bill frequency"
-                    className="select"
-                    value={edBillFreq}
-                    onChange={(e) => setEdBillFreq(e.target.value as 'monthly' | 'yearly')}
-                  >
-                    <option value="monthly">Monthly</option>
-                    <option value="yearly">Yearly</option>
-                  </select>
+          fin.bills.map((b) => {
+            if (editingBillId === b.id) {
+              return (
+                <div key={b.id} className="card-quiet stack-sm">
+                  <div className="stat-grid">
+                    <input
+                      className="input"
+                      value={edBillName}
+                      onChange={(e) => setEdBillName(e.target.value)}
+                      placeholder="Bill name"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      className="input"
+                      value={edBillAmt}
+                      onChange={(e) => setEdBillAmt(e.target.value)}
+                      placeholder={`Amount (${sym})`}
+                    />
+                    <select
+                      aria-label="Edit bill frequency"
+                      className="select"
+                      value={edBillFreq}
+                      onChange={(e) => setEdBillFreq(e.target.value as BillFrequency)}
+                    >
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                      <option value="prepaid">Prepaid Recharge</option>
+                    </select>
+                    {edBillFreq === 'prepaid' && (
+                      <>
+                        <input
+                          type="number"
+                          min={1}
+                          max={730}
+                          className="input"
+                          aria-label="Edit validity in days"
+                          placeholder="Validity (days), e.g. 28"
+                          value={edBillValidityDays}
+                          onChange={(e) => setEdBillValidityDays(e.target.value)}
+                        />
+                        <input
+                          type="date"
+                          className="input"
+                          aria-label="Edit next recharge date"
+                          value={edBillDueDate}
+                          onChange={(e) => setEdBillDueDate(e.target.value)}
+                        />
+                      </>
+                    )}
+                  </div>
+                  {edBillFreq === 'prepaid' && (
+                    <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                      {['28', '56', '84', '365'].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`pill ${edBillValidityDays === preset ? 'active' : ''}`}
+                          style={{ cursor: 'pointer', fontSize: '0.72rem', padding: '2px 9px' }}
+                          onClick={() => setEdBillValidityDays(preset)}
+                        >
+                          {preset}d
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={edBillEss}
+                      onChange={(e) => setEdBillEss(e.target.checked)}
+                    />
+                    Essential bill
+                  </label>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleUpdateBill(b.id)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingBillId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
-                <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={edBillEss}
-                    onChange={(e) => setEdBillEss(e.target.checked)}
-                  />
-                  Essential bill
-                </label>
-                <div className="row">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => handleUpdateBill(b.id)}
-                  >
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setEditingBillId(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
+              );
+            }
+
+            const isPrepaid = b.frequency === 'prepaid';
+            const days = Math.max(1, Math.round(Number(b.validityDays) || 28));
+            const monthlyEq = Math.round(computeBillMonthlyAmount(b));
+            const dueDelta = isPrepaid ? daysUntilDate(b.nextDueDate) : null;
+            const dueLabel =
+              dueDelta === null
+                ? null
+                : dueDelta === 0
+                  ? 'Due today'
+                  : dueDelta > 0
+                    ? `Due in ${dueDelta}d (${b.nextDueDate})`
+                    : `${Math.abs(dueDelta)}d past due (${b.nextDueDate})`;
+
+            return (
               <div
                 key={b.id}
                 className="row-between"
@@ -1241,18 +1401,47 @@ export function FinancesPage() {
                   border: '1px solid var(--border)',
                   opacity: b.active ? 1 : 0.55,
                   flexWrap: 'wrap',
+                  gap: 8,
                 }}
               >
-                <div className="row-wrap" style={{ gap: 8 }}>
+                <div className="row-wrap" style={{ gap: 6 }}>
                   <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{b.name}</span>
                   <span className={`pill ${b.essential ? 'active' : 'pill-warm'}`}>
                     {b.essential ? 'Essential' : 'Optional'}
                   </span>
+                  {isPrepaid && (
+                    <span className="pill" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                      Prepaid · {days}d
+                    </span>
+                  )}
+                  {dueLabel && (
+                    <span
+                      className={`pill ${dueDelta !== null && dueDelta <= 0 ? 'pill-warm' : ''}`}
+                      style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                    >
+                      {dueLabel}
+                    </span>
+                  )}
                 </div>
-                <div className="row">
+                <div className="row-wrap" style={{ gap: 6 }}>
                   <span className="text-sm" style={{ fontWeight: 500 }}>
-                    {fmt(b.amount)}/{b.frequency === 'yearly' ? 'yr' : 'mo'}
+                    {isPrepaid
+                      ? `${fmt(b.amount)}/${days}d`
+                      : `${fmt(b.amount)}/${b.frequency === 'yearly' ? 'yr' : 'mo'}`}
+                    {isPrepaid && (
+                      <span className="text-xs text-muted"> (≈{fmt(monthlyEq)}/mo)</span>
+                    )}
                   </span>
+                  {isPrepaid && b.active && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                      onClick={() => handleMarkRecharged(b)}
+                    >
+                      <CheckCircle2 size={13} /> Recharged
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
@@ -1280,6 +1469,8 @@ export function FinancesPage() {
                       setEdBillName(b.name);
                       setEdBillAmt(String(b.amount));
                       setEdBillFreq(b.frequency);
+                      setEdBillValidityDays(String(b.validityDays ?? 28));
+                      setEdBillDueDate(b.nextDueDate ?? '');
                       setEdBillEss(b.essential);
                     }}
                   >
@@ -1301,8 +1492,8 @@ export function FinancesPage() {
                   </button>
                 </div>
               </div>
-            )
-          )
+            );
+          })
         )}
       </section>
 

@@ -70,11 +70,15 @@ export interface FinanceDebt {
   updatedAt: string;
 }
 
+export type BillFrequency = 'monthly' | 'yearly' | 'prepaid';
+
 export interface RecurringBill {
   id: string;
   name: string;
   amount: number;
-  frequency: 'monthly' | 'yearly';
+  frequency: BillFrequency;
+  validityDays?: number;
+  nextDueDate?: string;
   essential: boolean;
   active: boolean;
   updatedAt: string;

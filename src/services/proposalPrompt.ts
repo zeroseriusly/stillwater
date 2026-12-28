@@ -36,7 +36,7 @@ Supported types and payloads:
 - "update_protection_shield": { "healthInsurance": true, "termLifeStatus": "covered|no_dependents|needed", "nomineesUpdated": true, "emergencyDocsReady": false } (all fields optional)
 - "add_finance_account": { "name": "...", "category": "cash|fixed_deposit|index_funds|stocks|real_estate|business|other", "balance": 50000, "isEmergencyFund": false }
 - "add_finance_debt": { "name": "...", "balance": 20000, "monthlyPayment": 2500, "interestRate": 12, "interestRateBasis": "annual|monthly|daily", "repaymentType": "fixed_emi|flexible_principal", "scheduleType": "monthly|every_n_days", "cycleDays": 30, "nextDueDate": "YYYY-MM-DD" } (only name and balance required; optional fields support flexible-principal and every-N-days loans)
-- "add_recurring_bill": { "name": "...", "amount": 499, "frequency": "monthly|yearly", "essential": false }
+- "add_recurring_bill": { "name": "...", "amount": 499, "frequency": "monthly|yearly|prepaid", "validityDays": 28, "nextDueDate": "YYYY-MM-DD", "essential": false } (validityDays/nextDueDate optional, used for prepaid recharges)
 - "log_finance_decision": { "title": "...", "amount": 15000, "reasoning": "..." }
 
 Never claim you already saved a change—always let the user approve it inside Stillwater.`;
