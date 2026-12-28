@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   addSubtaskInTree,
   buildStepTreeFromAI,
+  countOpenSteps,
   deleteStepInTree,
   editStepInTree,
   findStepByIdOrText,
   formatStepsForContext,
+  getFirstOpenStep,
   toggleStepInTree,
 } from '../utils/stepTree';
 
@@ -81,5 +83,23 @@ describe('3-level subtask tree helpers', () => {
     expect(formatted).toContain('Launch app');
     expect(formatted).toContain('  - [ ]');
     expect(formatted).toContain('Test APK');
+  });
+
+  it('counts open steps recursively and picks the first open step cleanly', () => {
+    const tree = buildStepTreeFromAI([
+      {
+        text: 'Step A',
+        subtasks: ['Step A1', 'Step A2'],
+      },
+      'Step B',
+    ]);
+    expect(countOpenSteps(tree)).toBe(4);
+    expect(getFirstOpenStep(tree)?.text).toBe('Step A');
+
+    // Mark top-level Step A and Step B done while Step A1 & A2 remain open
+    let updated = toggleStepInTree(tree, tree[0].id);
+    updated = toggleStepInTree(updated, tree[1].id);
+    expect(countOpenSteps(updated)).toBe(2);
+    expect(getFirstOpenStep(updated)?.text).toBe('Step A1');
   });
 });

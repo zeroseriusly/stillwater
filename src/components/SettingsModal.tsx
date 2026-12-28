@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  Bell,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -18,7 +19,18 @@ import {
 import { useApp } from '../state/AppContext';
 import { testGeminiKey } from '../services/gemini';
 import { isNativeAndroid } from '../services/nativeBackup';
-import type { BackupPayload, CurrencyCode, ThemePreference } from '../types/models';
+import {
+  buildReminderPlan,
+  requestNotificationPermission,
+  sendTestReminder,
+} from '../services/notifications';
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type BackupPayload,
+  type CurrencyCode,
+  type NotificationSettings,
+  type ThemePreference,
+} from '../types/models';
 import { CURRENCY_OPTIONS } from '../utils/currency';
 import { formatShortDate, safeCopyText } from '../utils/idAndDate';
 
@@ -52,7 +64,13 @@ export function SettingsModal() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [showAdvancedDrive, setShowAdvancedDrive] = useState(false);
   const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [notifFeedback, setNotifFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const isAndroid = isNativeAndroid();
+  const notifCfg: NotificationSettings = {
+    ...DEFAULT_NOTIFICATION_SETTINGS,
+    ...(data.settings.notifications ?? {}),
+  };
+  const scheduledCount = buildReminderPlan(data).length;
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -83,6 +101,40 @@ export function SettingsModal() {
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync did not finish.');
     }
+  };
+
+  const updateNotif = async (patch: Partial<NotificationSettings>) => {
+    const next: NotificationSettings = { ...notifCfg, ...patch };
+    await updateSettings({ notifications: next });
+  };
+
+  const handleToggleNotifications = async (checked: boolean) => {
+    setNotifFeedback(null);
+    if (checked) {
+      const granted = await requestNotificationPermission();
+      if (!granted) {
+        setNotifFeedback({
+          ok: false,
+          text: 'Notification permission is off. Please allow notifications in your device settings.',
+        });
+        await updateNotif({ enabled: false });
+        return;
+      }
+      await updateNotif({ enabled: true });
+      setNotifFeedback({
+        ok: true,
+        text: 'Calm reminders enabled. No streaks or guilt pings.',
+      });
+    } else {
+      await updateNotif({ enabled: false });
+      setNotifFeedback({ ok: true, text: 'Reminders turned off.' });
+    }
+  };
+
+  const handleSendTestNotif = async () => {
+    const res = await sendTestReminder();
+    setNotifFeedback({ ok: res.ok, text: res.message });
+    showToast(res.message);
   };
 
   const handleSaveBackup = async () => {
@@ -239,6 +291,82 @@ export function SettingsModal() {
             <p className="field-hint">
               Re-running Let&apos;s Start adds to your current data and never deletes anything.
             </p>
+          </section>
+
+          <hr className="divider" />
+
+          {/* Calm Reminders & Notifications */}
+          <section className="stack-md">
+            <span className="section-label">
+              <Bell size={13} /> Calm Reminders & Notifications
+            </span>
+            <p className="field-hint">
+              Gentle offline reminders for upcoming prepaid recharges, loan due dates, and one tiny
+              next step. Zero spam or streak pressure.
+            </p>
+            <label className="row text-sm" style={{ cursor: 'pointer', fontWeight: 500 }}>
+              <input
+                type="checkbox"
+                checked={notifCfg.enabled}
+                onChange={(e) => handleToggleNotifications(e.target.checked)}
+              />
+              Enable calm notifications
+            </label>
+            {notifCfg.enabled && (
+              <div className="card-quiet stack-sm">
+                <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={notifCfg.paymentReminders}
+                    onChange={(e) => updateNotif({ paymentReminders: e.target.checked })}
+                  />
+                  Upcoming payments (1 day before & morning of due date)
+                </label>
+                <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={notifCfg.dailyTaskNudge}
+                    onChange={(e) => updateNotif({ dailyTaskNudge: e.target.checked })}
+                  />
+                  Daily gentle task nudge (1 tiny next step)
+                </label>
+                <div className="row-wrap" style={{ gap: 10, alignItems: 'center' }}>
+                  <label className="row text-sm text-secondary" style={{ gap: 6 }}>
+                    Reminder time
+                    <input
+                      type="time"
+                      className="input"
+                      style={{ width: 'auto', padding: '5px 9px', fontSize: '0.86rem' }}
+                      value={notifCfg.reminderTime}
+                      onChange={(e) => updateNotif({ reminderTime: e.target.value || '09:00' })}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleSendTestNotif}
+                  >
+                    <Bell size={13} /> Send Test Notification
+                  </button>
+                </div>
+                <p className="text-xs text-muted" style={{ margin: 0 }}>
+                  {scheduledCount} upcoming{' '}
+                  {scheduledCount === 1 ? 'reminder' : 'reminders'} ready to schedule
+                  {isAndroid ? ' on this phone.' : ' (full background alarms work in the Android app).'}
+                </p>
+              </div>
+            )}
+            {notifFeedback && (
+              <p
+                className="text-xs"
+                style={{
+                  color: notifFeedback.ok ? 'var(--accent)' : 'var(--danger)',
+                  margin: 0,
+                }}
+              >
+                {notifFeedback.text}
+              </p>
+            )}
           </section>
 
           <hr className="divider" />

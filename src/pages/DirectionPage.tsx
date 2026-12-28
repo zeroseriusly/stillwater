@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Edit3,
   History,
   MessageCircle,
@@ -44,8 +46,10 @@ function StepTreeNode({
   const [editDraft, setEditDraft] = useState(step.text);
   const [addingChild, setAddingChild] = useState(false);
   const [childDraft, setChildDraft] = useState('');
+  const [subtasksOpen, setSubtasksOpen] = useState(false);
 
   const canHaveSubtasks = depth < MAX_STEP_DEPTH;
+  const childCount = step.subtasks?.length ?? 0;
 
   const submitEdit = () => {
     if (editDraft.trim()) {
@@ -60,6 +64,7 @@ function StepTreeNode({
     if (ok) {
       setChildDraft('');
       setAddingChild(false);
+      setSubtasksOpen(true);
     }
   };
 
@@ -111,7 +116,26 @@ function StepTreeNode({
         ) : (
           <>
             <span className={`step-text ${step.done ? 'done' : ''}`}>{step.text}</span>
-            <div className="row" style={{ gap: 1, flexShrink: 0 }}>
+            <div className="row" style={{ gap: 2, flexShrink: 0 }}>
+              {childCount > 0 && (
+                <button
+                  type="button"
+                  className="pill"
+                  aria-label="Toggle subtasks"
+                  style={{
+                    fontSize: '0.7rem',
+                    padding: '1px 7px',
+                    cursor: 'pointer',
+                    gap: 2,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                  onClick={() => setSubtasksOpen(!subtasksOpen)}
+                >
+                  {subtasksOpen ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                  {childCount}
+                </button>
+              )}
               {canHaveSubtasks && (
                 <button
                   type="button"
@@ -200,8 +224,8 @@ function StepTreeNode({
         </div>
       )}
 
-      {/* Recursive nested subtasks (max 3 levels) */}
-      {step.subtasks && step.subtasks.length > 0 && (
+      {/* Recursive nested subtasks (max 3 levels, collapsed by default) */}
+      {subtasksOpen && step.subtasks && step.subtasks.length > 0 && (
         <div
           className="stack-sm"
           style={{

@@ -59,6 +59,7 @@ import {
   shareBackupFile,
   type BackupActionResult,
 } from '../services/nativeBackup';
+import { syncScheduledReminders } from '../services/notifications';
 import { parseProposals } from '../services/proposalParser';
 import { createId, nowIso } from '../utils/idAndDate';
 import {
@@ -307,6 +308,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       active = false;
     };
   }, []);
+
+  // Keep offline reminders synced automatically whenever settings, payments, or focused goals change
+  useEffect(() => {
+    if (loading) return;
+    syncScheduledReminders(data).catch(() => undefined);
+  }, [
+    loading,
+    data,
+    data.settings.notifications,
+    data.finance.bills,
+    data.finance.debts,
+    data.goals,
+  ]);
 
   const neglectedGoals = useMemo(
     () => findNeglectedPriorities(data.goals, data.entries, Date.now(), data.settings.staleGoalDays),

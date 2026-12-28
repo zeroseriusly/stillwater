@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Compass,
   Feather,
   PauseCircle,
@@ -9,9 +13,16 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
-import type { ActionStep, EntryKind } from '../types/models';
+import type { ActionStep, EntryKind, FinanceDebt, RecurringBill } from '../types/models';
 import { buildResumePrompt } from '../services/contextBuilder';
-import { formatFriendlyDate, formatRelativeDays } from '../utils/idAndDate';
+import {
+  advanceDueDate,
+  computeDebtCycleInfo,
+  daysUntilDate,
+} from '../services/financeStats';
+import { formatMoney } from '../utils/currency';
+import { formatFriendlyDate, formatRelativeDays, nowIso } from '../utils/idAndDate';
+import { countOpenSteps, getFirstOpenStep } from '../utils/stepTree';
 
 function OpenStepTree({
   goalId,
@@ -87,13 +98,16 @@ export function TodayPage() {
     toggleGoalStep,
     touchGoalReviewed,
     changeGoalStatus,
+    updateFinance,
     openReflectWithPrompt,
     setActiveTab,
+    showToast,
   } = useApp();
 
   const [quickText, setQuickText] = useState('');
   const [quickKind, setQuickKind] = useState<EntryKind | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [expandedGoals, setExpandedGoals] = useState<Record<string, boolean>>({});
 
   const showResumeCard = !resumeDismissed && daysAway >= data.settings.absenceThresholdDays;
 
@@ -141,6 +155,94 @@ export function TodayPage() {
   const userName = data.settings.userName?.trim();
   const hour = new Date().getHours();
   const timeGreeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+
+  const upcomingItems = useMemo(() => {
+    const items: Array<
+      | {
+          key: string;
+          kind: 'bill';
+          bill: RecurringBill;
+          title: string;
+          amount: number;
+          dueDelta: number;
+        }
+      | {
+          key: string;
+          kind: 'debt';
+          debt: FinanceDebt;
+          title: string;
+          amount: number;
+          dueDelta: number;
+          isFlexible: boolean;
+        }
+    > = [];
+
+    for (const bill of data.finance.bills) {
+      if (!bill.active || bill.frequency !== 'prepaid' || !bill.nextDueDate) continue;
+      const delta = daysUntilDate(bill.nextDueDate);
+      if (delta !== null && delta <= 3) {
+        items.push({
+          key: `bill_${bill.id}`,
+          kind: 'bill',
+          bill,
+          title: bill.name,
+          amount: bill.amount,
+          dueDelta: delta,
+        });
+      }
+    }
+
+    for (const debt of data.finance.debts) {
+      if ((Number(debt.balance) || 0) <= 0 || !debt.nextDueDate) continue;
+      const delta = daysUntilDate(debt.nextDueDate);
+      if (delta !== null && delta <= 3) {
+        const info = computeDebtCycleInfo(debt);
+        items.push({
+          key: `debt_${debt.id}`,
+          kind: 'debt',
+          debt,
+          title:
+            info.repaymentType === 'flexible_principal'
+              ? `${debt.name} interest`
+              : `${debt.name} payment`,
+          amount: Math.round(info.cyclePayment),
+          dueDelta: delta,
+          isFlexible: info.repaymentType === 'flexible_principal',
+        });
+      }
+    }
+
+    items.sort((a, b) => a.dueDelta - b.dueDelta);
+    return items;
+  }, [data.finance.bills, data.finance.debts]);
+
+  const handleQuickMarkRecharged = async (bill: RecurringBill) => {
+    const days = Math.max(1, Math.round(Number(bill.validityDays) || 28));
+    const nextDueDate = advanceDueDate(bill.nextDueDate, 'every_n_days', days);
+    await updateFinance((prev) => ({
+      ...prev,
+      bills: prev.bills.map((item) =>
+        item.id === bill.id ? { ...item, nextDueDate, updatedAt: nowIso() } : item
+      ),
+    }));
+    showToast(`Marked recharged — next due ${nextDueDate}.`);
+  };
+
+  const handleQuickMarkDebtPaid = async (debt: FinanceDebt) => {
+    const info = computeDebtCycleInfo(debt);
+    const nextDueDate = advanceDueDate(debt.nextDueDate, info.scheduleType, info.cycleDays);
+    await updateFinance((prev) => ({
+      ...prev,
+      debts: prev.debts.map((item) =>
+        item.id === debt.id ? { ...item, nextDueDate, updatedAt: nowIso() } : item
+      ),
+    }));
+    showToast(
+      info.repaymentType === 'flexible_principal'
+        ? `Interest marked paid — next due ${nextDueDate}.`
+        : `Payment marked — next due ${nextDueDate}.`
+    );
+  };
 
   return (
     <div className="page-stack">
@@ -275,6 +377,58 @@ export function TodayPage() {
         </div>
       </form>
 
+      {/* Upcoming Payments Whisper (only shown when something is due within 3 days) */}
+      {upcomingItems.length > 0 && (
+        <section className="card-quiet stack-sm" aria-label="Upcoming payments">
+          <div className="row-between">
+            <span className="section-label" style={{ color: 'var(--accent-warm)' }}>
+              <Bell size={13} /> Coming up soon
+            </span>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setActiveTab('finances')}
+            >
+              Open Finances
+            </button>
+          </div>
+          {upcomingItems.map((item) => {
+            const whenText =
+              item.dueDelta === 0
+                ? 'Due today'
+                : item.dueDelta > 0
+                  ? `Due in ${item.dueDelta}d`
+                  : `${Math.abs(item.dueDelta)}d ago`;
+            return (
+              <div key={item.key} className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                <span className="text-sm text-secondary">
+                  <strong>{item.title}</strong>
+                  {item.amount > 0 ? ` · ${formatMoney(item.amount, data.finance.currency)}` : ''} ·{' '}
+                  {whenText}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                  onClick={() =>
+                    item.kind === 'bill'
+                      ? handleQuickMarkRecharged(item.bill)
+                      : handleQuickMarkDebtPaid(item.debt)
+                  }
+                >
+                  <CheckCircle2 size={13} />
+                  {item.kind === 'bill'
+                    ? 'Recharged'
+                    : item.isFlexible
+                      ? 'Mark Interest Paid'
+                      : 'Mark Paid'}
+                </button>
+              </div>
+            );
+          })}
+        </section>
+      )}
+
       {/* Current Focus (up to 3 goals) */}
       <section className="stack-md">
         <div className="row-between">
@@ -306,7 +460,9 @@ export function TodayPage() {
           <div className="stack-md">
             {focusedGoals.map((goal) => {
               const area = goal.lifeAreaId ? areaMap.get(goal.lifeAreaId) : undefined;
-              const openSteps = goal.steps.filter((s) => !s.done);
+              const totalOpen = countOpenSteps(goal.steps);
+              const firstOpen = getFirstOpenStep(goal.steps);
+              const isExpanded = Boolean(expandedGoals[goal.id]);
               return (
                 <article key={goal.id} className="card stack-sm">
                   <div className="row-between" style={{ alignItems: 'flex-start' }}>
@@ -326,13 +482,57 @@ export function TodayPage() {
                     )}
                   </div>
 
-                  {openSteps.length > 0 && (
-                    <div style={{ marginTop: 4 }}>
-                      <OpenStepTree
-                        goalId={goal.id}
-                        steps={goal.steps}
-                        onToggle={toggleGoalStep}
-                      />
+                  {totalOpen > 0 && (
+                    <div className="stack-sm" style={{ marginTop: 4, gap: 4 }}>
+                      {isExpanded ? (
+                        <OpenStepTree
+                          goalId={goal.id}
+                          steps={goal.steps}
+                          onToggle={toggleGoalStep}
+                        />
+                      ) : (
+                        firstOpen && (
+                          <div className="step-row">
+                            <button
+                              type="button"
+                              className="step-check"
+                              onClick={() => toggleGoalStep(goal.id, firstOpen.id)}
+                              aria-label={`Mark "${firstOpen.text}" done`}
+                            />
+                            <span className="step-text">{firstOpen.text}</span>
+                          </div>
+                        )
+                      )}
+
+                      {totalOpen > 1 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{
+                            alignSelf: 'flex-start',
+                            padding: '2px 6px',
+                            fontSize: '0.78rem',
+                            color: 'var(--text-muted)',
+                          }}
+                          onClick={() =>
+                            setExpandedGoals((prev) => ({
+                              ...prev,
+                              [goal.id]: !isExpanded,
+                            }))
+                          }
+                        >
+                          {isExpanded ? (
+                            <>
+                              <ChevronDown size={13} /> Hide extra steps
+                            </>
+                          ) : (
+                            <>
+                              <ChevronRight size={13} /> Show {totalOpen - 1} more{' '}
+                              {totalOpen - 1 === 1 ? 'step' : 'steps'}
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
                 </article>

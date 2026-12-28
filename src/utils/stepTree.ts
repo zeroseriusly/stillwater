@@ -206,6 +206,37 @@ export function deleteStepInTree(steps: ActionStep[], stepId: string): ActionSte
 }
 
 /**
+ * Recursively counts all incomplete steps across all levels (1..3).
+ */
+export function countOpenSteps(steps: ActionStep[]): number {
+  let count = 0;
+  for (const s of steps) {
+    if (!s.done) count += 1;
+    if (s.subtasks && s.subtasks.length > 0) {
+      count += countOpenSteps(s.subtasks);
+    }
+  }
+  return count;
+}
+
+/**
+ * Returns the first open top-level step, falling back to the first open
+ * descendant if a top-level step is checked while a subtask remains open.
+ */
+export function getFirstOpenStep(steps: ActionStep[]): ActionStep | null {
+  for (const s of steps) {
+    if (!s.done) return s;
+  }
+  for (const s of steps) {
+    if (s.subtasks && s.subtasks.length > 0) {
+      const child = getFirstOpenStep(s.subtasks);
+      if (child) return child;
+    }
+  }
+  return null;
+}
+
+/**
  * Formats nested steps cleanly for AI context snapshots.
  */
 export function formatStepsForContext(steps: ActionStep[], indent = 0): string {

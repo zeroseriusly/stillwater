@@ -244,6 +244,13 @@ export interface ReflectionSession {
   updatedAt: string;
 }
 
+export interface NotificationSettings {
+  enabled: boolean;
+  paymentReminders: boolean;
+  dailyTaskNudge: boolean;
+  reminderTime: string; // HH:MM (24h), default "09:00"
+}
+
 export interface AppSettings {
   userName?: string;
   theme: ThemePreference;
@@ -256,6 +263,7 @@ export interface AppSettings {
   lastSyncedAt?: string;
   lastBackupAt?: string;
   syncStatusMessage?: string;
+  notifications?: NotificationSettings;
 }
 
 export interface LocalSecrets {
@@ -284,6 +292,13 @@ export interface SyncMeta {
   deviceId: string;
 }
 
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: false,
+  paymentReminders: true,
+  dailyTaskNudge: true,
+  reminderTime: '09:00',
+};
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   absenceThresholdDays: 3,
@@ -291,6 +306,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   geminiModel: 'gemini-2.5-flash',
   onboardingCompleted: false,
   hasSampleData: false,
+  notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
 };
 
 export const DEFAULT_PROTECTION_SHIELD: ProtectionShield = {

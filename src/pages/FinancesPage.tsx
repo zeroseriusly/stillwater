@@ -2,12 +2,13 @@ import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Circle,
   ClipboardPaste,
   Copy,
   Edit3,
   Lock,
-  MessageCircle,
   Plus,
   Send,
   ShieldCheck,
@@ -140,10 +141,12 @@ export function FinancesPage() {
   const showStage3 = !viewingLockedStage && stage3Unlocked && fin.level === 'stage3';
 
   // Local form states
+  const [showAiPartner, setShowAiPartner] = useState(false);
   const [aiQuestion, setAiQuestion] = useState('');
   const [snapNote, setSnapNote] = useState('');
 
   const [showDebtForm, setShowDebtForm] = useState(false);
+  const [showDebtMore, setShowDebtMore] = useState(false);
   const [debtName, setDebtName] = useState('');
   const [debtBalance, setDebtBalance] = useState('');
   const [debtPayment, setDebtPayment] = useState('');
@@ -184,6 +187,7 @@ export function FinancesPage() {
 
   // Inline Edit states for every list
   const [editingDebtId, setEditingDebtId] = useState<string | null>(null);
+  const [edShowDebtMore, setEdShowDebtMore] = useState(false);
   const [edDebtName, setEdDebtName] = useState('');
   const [edDebtBal, setEdDebtBal] = useState('');
   const [edDebtPay, setEdDebtPay] = useState('');
@@ -313,6 +317,7 @@ export function FinancesPage() {
     setDebtScheduleType('monthly');
     setDebtCycleDays('30');
     setDebtDueDate('');
+    setShowDebtMore(false);
     setShowDebtForm(false);
     showToast('Debt added.');
   };
@@ -671,16 +676,11 @@ export function FinancesPage() {
           </select>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() =>
-              askMoneyAI(
-                'Evaluate my 3 financial pillars (Abled, Safe, Successful) at my current Stillwater stage. Show clear facts vs. risks, and give me the single best next step to move forward calmly.',
-                'analyst',
-                'Financial check-in'
-              )
-            }
+            className={`btn ${showAiPartner ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+            onClick={() => setShowAiPartner(!showAiPartner)}
+            aria-expanded={showAiPartner}
           >
-            <MessageCircle size={14} /> Reflect on finances
+            <Sparkles size={14} /> AI Money Partner
           </button>
         </div>
       </header>
@@ -882,7 +882,8 @@ export function FinancesPage() {
         </section>
       )}
 
-      {/* AI Money Partner */}
+      {/* AI Money Partner (collapsed behind the single header button) */}
+      {showAiPartner && (
       <section className="card-sage stack-md" aria-label="AI Money Partner">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
           <span className="section-label" style={{ color: 'var(--accent)' }}>
@@ -989,6 +990,7 @@ export function FinancesPage() {
           </button>
         </div>
       </section>
+      )}
 
       {/* STAGE 1: FOUNDATION */}
       <section className="card stack-md">
@@ -1581,55 +1583,6 @@ export function FinancesPage() {
                   onChange={(e) => setDebtBalance(e.target.value)}
                   required
                 />
-                <select
-                  aria-label="Repayment type"
-                  className="select"
-                  value={debtRepaymentType}
-                  onChange={(e) => setDebtRepaymentType(e.target.value as DebtRepaymentType)}
-                >
-                  <option value="fixed_emi">Fixed Payment (EMI)</option>
-                  <option value="flexible_principal">Flexible Principal (Interest-Only)</option>
-                </select>
-                <select
-                  aria-label="Payment schedule"
-                  className="select"
-                  value={debtScheduleType}
-                  onChange={(e) => setDebtScheduleType(e.target.value as DebtScheduleType)}
-                >
-                  <option value="monthly">Monthly schedule</option>
-                  <option value="every_n_days">Every N days</option>
-                </select>
-                {debtScheduleType === 'every_n_days' && (
-                  <input
-                    type="number"
-                    min={1}
-                    max={365}
-                    className="input"
-                    aria-label="Cycle length in days"
-                    placeholder="Every (days), e.g. 30"
-                    value={debtCycleDays}
-                    onChange={(e) => setDebtCycleDays(e.target.value)}
-                  />
-                )}
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  className="input"
-                  placeholder="Interest rate % (opt.)"
-                  value={debtRate}
-                  onChange={(e) => setDebtRate(e.target.value)}
-                />
-                <select
-                  aria-label="Interest rate basis"
-                  className="select"
-                  value={debtRateBasis}
-                  onChange={(e) => setDebtRateBasis(e.target.value as InterestRateBasis)}
-                >
-                  <option value="annual">% per year (APR)</option>
-                  <option value="monthly">% per month</option>
-                  <option value="daily">% per day</option>
-                </select>
                 {(debtRepaymentType === 'fixed_emi' || !debtRate.trim()) && (
                   <input
                     type="number"
@@ -1648,14 +1601,86 @@ export function FinancesPage() {
                   />
                 )}
                 <input
-                  type="date"
+                  type="number"
+                  min={0}
+                  step="0.01"
                   className="input"
-                  aria-label="Next due date"
-                  title="Next due date (optional)"
-                  value={debtDueDate}
-                  onChange={(e) => setDebtDueDate(e.target.value)}
+                  placeholder={
+                    debtRateBasis === 'daily'
+                      ? 'Interest % per day'
+                      : debtRateBasis === 'monthly'
+                        ? 'Interest % per month'
+                        : 'Interest % APR (opt.)'
+                  }
+                  value={debtRate}
+                  onChange={(e) => setDebtRate(e.target.value)}
                 />
               </div>
+
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                style={{ alignSelf: 'flex-start', padding: '2px 6px', fontSize: '0.78rem' }}
+                onClick={() => setShowDebtMore(!showDebtMore)}
+                aria-expanded={showDebtMore}
+              >
+                {showDebtMore ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                More options (Flexible principal, Every N days, Rate basis, Due date)
+              </button>
+
+              {showDebtMore && (
+                <div className="stat-grid">
+                  <select
+                    aria-label="Repayment type"
+                    className="select"
+                    value={debtRepaymentType}
+                    onChange={(e) => setDebtRepaymentType(e.target.value as DebtRepaymentType)}
+                  >
+                    <option value="fixed_emi">Fixed Payment (EMI)</option>
+                    <option value="flexible_principal">Flexible Principal (Interest-Only)</option>
+                  </select>
+                  <select
+                    aria-label="Payment schedule"
+                    className="select"
+                    value={debtScheduleType}
+                    onChange={(e) => setDebtScheduleType(e.target.value as DebtScheduleType)}
+                  >
+                    <option value="monthly">Monthly schedule</option>
+                    <option value="every_n_days">Every N days</option>
+                  </select>
+                  {debtScheduleType === 'every_n_days' && (
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      className="input"
+                      aria-label="Cycle length in days"
+                      placeholder="Every (days), e.g. 30"
+                      value={debtCycleDays}
+                      onChange={(e) => setDebtCycleDays(e.target.value)}
+                    />
+                  )}
+                  <select
+                    aria-label="Interest rate basis"
+                    className="select"
+                    value={debtRateBasis}
+                    onChange={(e) => setDebtRateBasis(e.target.value as InterestRateBasis)}
+                  >
+                    <option value="annual">% per year (APR)</option>
+                    <option value="monthly">% per month</option>
+                    <option value="daily">% per day</option>
+                  </select>
+                  <input
+                    type="date"
+                    className="input"
+                    aria-label="Next due date"
+                    title="Next due date (optional)"
+                    value={debtDueDate}
+                    onChange={(e) => setDebtDueDate(e.target.value)}
+                  />
+                </div>
+              )}
+
               {debtRate.trim() && (
                 <p className="text-xs text-muted" style={{ margin: 0 }}>
                   {debtRepaymentType === 'flexible_principal' && previewDebt.balance > 0
@@ -1673,7 +1698,10 @@ export function FinancesPage() {
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
-                  onClick={() => setShowDebtForm(false)}
+                  onClick={() => {
+                    setShowDebtMore(false);
+                    setShowDebtForm(false);
+                  }}
                 >
                   Cancel
                 </button>
@@ -1734,55 +1762,6 @@ export function FinancesPage() {
                       value={edDebtBal}
                       onChange={(e) => setEdDebtBal(e.target.value)}
                     />
-                    <select
-                      aria-label="Repayment type"
-                      className="select"
-                      value={edDebtRepaymentType}
-                      onChange={(e) => setEdDebtRepaymentType(e.target.value as DebtRepaymentType)}
-                    >
-                      <option value="fixed_emi">Fixed Payment (EMI)</option>
-                      <option value="flexible_principal">Flexible Principal (Interest-Only)</option>
-                    </select>
-                    <select
-                      aria-label="Payment schedule"
-                      className="select"
-                      value={edDebtScheduleType}
-                      onChange={(e) => setEdDebtScheduleType(e.target.value as DebtScheduleType)}
-                    >
-                      <option value="monthly">Monthly schedule</option>
-                      <option value="every_n_days">Every N days</option>
-                    </select>
-                    {edDebtScheduleType === 'every_n_days' && (
-                      <input
-                        type="number"
-                        min={1}
-                        max={365}
-                        className="input"
-                        aria-label="Cycle length in days"
-                        placeholder="Every (days), e.g. 30"
-                        value={edDebtCycleDays}
-                        onChange={(e) => setEdDebtCycleDays(e.target.value)}
-                      />
-                    )}
-                    <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      className="input"
-                      placeholder="Interest rate %"
-                      value={edDebtRate}
-                      onChange={(e) => setEdDebtRate(e.target.value)}
-                    />
-                    <select
-                      aria-label="Interest rate basis"
-                      className="select"
-                      value={edDebtRateBasis}
-                      onChange={(e) => setEdDebtRateBasis(e.target.value as InterestRateBasis)}
-                    >
-                      <option value="annual">% per year (APR)</option>
-                      <option value="monthly">% per month</option>
-                      <option value="daily">% per day</option>
-                    </select>
                     {(edDebtRepaymentType === 'fixed_emi' || !edDebtRate.trim()) && (
                       <input
                         type="number"
@@ -1801,14 +1780,83 @@ export function FinancesPage() {
                       />
                     )}
                     <input
-                      type="date"
+                      type="number"
+                      min={0}
+                      step="0.01"
                       className="input"
-                      aria-label="Next due date"
-                      title="Next due date (optional)"
-                      value={edDebtDueDate}
-                      onChange={(e) => setEdDebtDueDate(e.target.value)}
+                      placeholder={
+                        edDebtRateBasis === 'daily'
+                          ? 'Interest % per day'
+                          : edDebtRateBasis === 'monthly'
+                            ? 'Interest % per month'
+                            : 'Interest % APR'
+                      }
+                      value={edDebtRate}
+                      onChange={(e) => setEdDebtRate(e.target.value)}
                     />
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ alignSelf: 'flex-start', padding: '2px 6px', fontSize: '0.78rem' }}
+                    onClick={() => setEdShowDebtMore(!edShowDebtMore)}
+                    aria-expanded={edShowDebtMore}
+                  >
+                    {edShowDebtMore ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    More options (Flexible principal, Every N days, Rate basis, Due date)
+                  </button>
+                  {edShowDebtMore && (
+                    <div className="stat-grid">
+                      <select
+                        aria-label="Repayment type"
+                        className="select"
+                        value={edDebtRepaymentType}
+                        onChange={(e) => setEdDebtRepaymentType(e.target.value as DebtRepaymentType)}
+                      >
+                        <option value="fixed_emi">Fixed Payment (EMI)</option>
+                        <option value="flexible_principal">Flexible Principal (Interest-Only)</option>
+                      </select>
+                      <select
+                        aria-label="Payment schedule"
+                        className="select"
+                        value={edDebtScheduleType}
+                        onChange={(e) => setEdDebtScheduleType(e.target.value as DebtScheduleType)}
+                      >
+                        <option value="monthly">Monthly schedule</option>
+                        <option value="every_n_days">Every N days</option>
+                      </select>
+                      {edDebtScheduleType === 'every_n_days' && (
+                        <input
+                          type="number"
+                          min={1}
+                          max={365}
+                          className="input"
+                          aria-label="Cycle length in days"
+                          placeholder="Every (days), e.g. 30"
+                          value={edDebtCycleDays}
+                          onChange={(e) => setEdDebtCycleDays(e.target.value)}
+                        />
+                      )}
+                      <select
+                        aria-label="Interest rate basis"
+                        className="select"
+                        value={edDebtRateBasis}
+                        onChange={(e) => setEdDebtRateBasis(e.target.value as InterestRateBasis)}
+                      >
+                        <option value="annual">% per year (APR)</option>
+                        <option value="monthly">% per month</option>
+                        <option value="daily">% per day</option>
+                      </select>
+                      <input
+                        type="date"
+                        className="input"
+                        aria-label="Next due date"
+                        title="Next due date (optional)"
+                        value={edDebtDueDate}
+                        onChange={(e) => setEdDebtDueDate(e.target.value)}
+                      />
+                    </div>
+                  )}
                   {edDebtRate.trim() && (
                     <p className="text-xs text-muted" style={{ margin: 0 }}>
                       {edDebtRepaymentType === 'flexible_principal' && edPreviewDebt.balance > 0
@@ -1887,14 +1935,15 @@ export function FinancesPage() {
                   <div className="stack-sm" style={{ gap: 4 }}>
                     <div className="row-wrap" style={{ gap: 6 }}>
                       <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{d.name}</span>
-                      {info.repaymentType === 'flexible_principal' && (
+                      {(info.repaymentType === 'flexible_principal' ||
+                        info.scheduleType === 'every_n_days') && (
                         <span className="pill" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
-                          Flexible principal
-                        </span>
-                      )}
-                      {info.scheduleType === 'every_n_days' && (
-                        <span className="pill" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
-                          Every {info.cycleDays} days
+                          {info.repaymentType === 'flexible_principal' &&
+                          info.scheduleType === 'every_n_days'
+                            ? `Flexible · every ${info.cycleDays}d`
+                            : info.repaymentType === 'flexible_principal'
+                              ? 'Flexible principal'
+                              : `Every ${info.cycleDays} days`}
                         </span>
                       )}
                       {isToxic && (
@@ -1932,6 +1981,12 @@ export function FinancesPage() {
                         setEdDebtScheduleType(d.scheduleType ?? 'monthly');
                         setEdDebtCycleDays(String(d.cycleDays ?? 30));
                         setEdDebtDueDate(d.nextDueDate ?? '');
+                        setEdShowDebtMore(
+                          d.repaymentType === 'flexible_principal' ||
+                            d.scheduleType === 'every_n_days' ||
+                            Boolean(d.interestRateBasis && d.interestRateBasis !== 'annual') ||
+                            Boolean(d.nextDueDate)
+                        );
                       }}
                     >
                       <Edit3 size={13} />

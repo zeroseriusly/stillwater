@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   Compass,
   Copy,
@@ -72,6 +74,7 @@ export function ReflectPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSessions, setShowSessions] = useState(false);
+  const [showTonePicker, setShowTonePicker] = useState(false);
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
 
@@ -457,21 +460,37 @@ export function ReflectPage() {
         </div>
       )}
 
-      {/* AI Mode Selector */}
-      <div className="stack-sm">
-        <div className="pill-row">
-          {AI_MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`pill ${mode === m ? 'active' : ''}`}
-              onClick={() => setMode(m)}
-            >
-              {getModeDescription(m).label}
-            </button>
-          ))}
+      {/* AI Mode Selector (collapsed by default to keep screen calm) */}
+      <div className="stack-sm" style={{ gap: 6 }}>
+        <div className="row-wrap" style={{ gap: 8, alignItems: 'center' }}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowTonePicker(!showTonePicker)}
+            aria-expanded={showTonePicker}
+          >
+            Tone: {currentModeInfo.label}
+            {showTonePicker ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+          <span className="text-xs text-muted">{currentModeInfo.short}</span>
         </div>
-        <p className="text-xs text-muted">{currentModeInfo.short}</p>
+        {showTonePicker && (
+          <div className="pill-row">
+            {AI_MODES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`pill ${mode === m ? 'active' : ''}`}
+                onClick={() => {
+                  setMode(m);
+                  setShowTonePicker(false);
+                }}
+              >
+                {getModeDescription(m).label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Guided Starters when starting fresh */}
