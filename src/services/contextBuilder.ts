@@ -4,6 +4,7 @@ import { formatShortDate } from '../utils/idAndDate';
 import { formatStepsForContext } from '../utils/stepTree';
 import {
   computeCashFlow,
+  computeDebtCycleInfo,
   computeEmergencyFund,
   computeFinanceStage,
   computeFreedomRunway,
@@ -212,6 +213,26 @@ export function buildLifeContextSnapshot(
       if (fin.accounts.length > 0 || fin.debts.length > 0) {
         lines.push(
           `- Net worth: ${fmt(nw.netWorth)} (Assets ${fmt(nw.totalAssets)}, Debts ${fmt(nw.totalDebts)})`
+        );
+      }
+      const unpaidDebts = fin.debts.filter((d) => (Number(d.balance) || 0) > 0);
+      if (unpaidDebts.length > 0) {
+        lines.push(
+          `- Debts: ${unpaidDebts
+            .map((d) => {
+              const info = computeDebtCycleInfo(d);
+              const kind =
+                info.repaymentType === 'flexible_principal' ? 'flexible principal' : 'fixed';
+              const sched =
+                info.scheduleType === 'every_n_days' ? `every ${info.cycleDays} days` : 'monthly';
+              const pmt =
+                info.cyclePayment > 0
+                  ? `${fmt(Math.round(info.cyclePayment))} ${info.cycleLabel}`
+                  : 'no payment set';
+              const due = d.nextDueDate ? `, due ${d.nextDueDate}` : '';
+              return `${d.name}: ${fmt(d.balance)} (${kind}, ${sched}, ${info.rateLabel}, ${pmt}${due})`;
+            })
+            .join('; ')}`
         );
       }
       if (bills.totalMonthly > 0) {

@@ -1392,8 +1392,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             p.interestRate !== undefined && Number.isFinite(Number(p.interestRate))
               ? Math.max(0, Number(p.interestRate))
               : undefined;
+          const interestRateBasis =
+            p.interestRateBasis === 'daily' ||
+            p.interestRateBasis === 'monthly' ||
+            p.interestRateBasis === 'annual'
+              ? p.interestRateBasis
+              : undefined;
+          const repaymentType =
+            p.repaymentType === 'flexible_principal' || p.repaymentType === 'fixed_emi'
+              ? p.repaymentType
+              : undefined;
+          const scheduleType =
+            p.scheduleType === 'every_n_days' || p.scheduleType === 'monthly'
+              ? p.scheduleType
+              : undefined;
+          const cycleDays =
+            scheduleType === 'every_n_days' && Number.isFinite(Number(p.cycleDays))
+              ? Math.max(1, Math.round(Number(p.cycleDays)))
+              : scheduleType === 'every_n_days'
+                ? 30
+                : undefined;
+          const nextDueDate =
+            typeof p.nextDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.nextDueDate.trim())
+              ? p.nextDueDate.trim()
+              : undefined;
           await updateFinance((prev) => ({
             ...prev,
+            noDebtsConfirmed: false,
             debts: [
               ...prev.debts,
               {
@@ -1402,6 +1427,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 balance,
                 monthlyPayment,
                 interestRate,
+                interestRateBasis,
+                repaymentType,
+                scheduleType,
+                cycleDays,
+                nextDueDate,
                 updatedAt: nowIso(),
               },
             ],

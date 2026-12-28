@@ -50,12 +50,23 @@ export interface FinanceAccount {
   updatedAt: string;
 }
 
+export type DebtRepaymentType = 'fixed_emi' | 'flexible_principal';
+
+export type DebtScheduleType = 'monthly' | 'every_n_days';
+
+export type InterestRateBasis = 'annual' | 'monthly' | 'daily';
+
 export interface FinanceDebt {
   id: string;
   name: string;
   balance: number;
   monthlyPayment: number;
   interestRate?: number;
+  interestRateBasis?: InterestRateBasis;
+  repaymentType?: DebtRepaymentType;
+  scheduleType?: DebtScheduleType;
+  cycleDays?: number;
+  nextDueDate?: string;
   updatedAt: string;
 }
 

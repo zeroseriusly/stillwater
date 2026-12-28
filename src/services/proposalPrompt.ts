@@ -35,7 +35,7 @@ Supported types and payloads:
 - "update_finance_cashflow": { "monthlyIncome": 50000, "monthlyNeeds": 25000, "monthlyWants": 10000, "emergencyFundCurrent": 80000, "emergencyFundTargetMonths": 6, "toxicAprThreshold": 17, "noDebtsConfirmed": false, "moneyPulseNote": "..." } (all fields optional; include only fields mentioned)
 - "update_protection_shield": { "healthInsurance": true, "termLifeStatus": "covered|no_dependents|needed", "nomineesUpdated": true, "emergencyDocsReady": false } (all fields optional)
 - "add_finance_account": { "name": "...", "category": "cash|fixed_deposit|index_funds|stocks|real_estate|business|other", "balance": 50000, "isEmergencyFund": false }
-- "add_finance_debt": { "name": "...", "balance": 20000, "monthlyPayment": 2500, "interestRate": 12 }
+- "add_finance_debt": { "name": "...", "balance": 20000, "monthlyPayment": 2500, "interestRate": 12, "interestRateBasis": "annual|monthly|daily", "repaymentType": "fixed_emi|flexible_principal", "scheduleType": "monthly|every_n_days", "cycleDays": 30, "nextDueDate": "YYYY-MM-DD" } (only name and balance required; optional fields support flexible-principal and every-N-days loans)
 - "add_recurring_bill": { "name": "...", "amount": 499, "frequency": "monthly|yearly", "essential": false }
 - "log_finance_decision": { "title": "...", "amount": 15000, "reasoning": "..." }
 

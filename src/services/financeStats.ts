@@ -1,9 +1,12 @@
 import type {
   AssetCategory,
+  DebtRepaymentType,
+  DebtScheduleType,
   FinanceAccount,
   FinanceData,
   FinanceDebt,
   FinanceLevel,
+  InterestRateBasis,
 } from '../types/models';
 
 export type FinancePillar = 'Abled' | 'Safe' | 'Successful';
@@ -93,11 +96,126 @@ export function computeEmergencyFund(finance: FinanceData) {
   return { current, monthlyBase, targetMonths, targetAmount, monthsCovered, progressPct };
 }
 
+export function getEffectiveAnnualRate(
+  debt: Pick<FinanceDebt, 'interestRate' | 'interestRateBasis' | 'scheduleType' | 'cycleDays'>
+): number {
+  const rate = Number(debt.interestRate);
+  if (!Number.isFinite(rate) || rate <= 0) return 0;
+  const basis: InterestRateBasis = debt.interestRateBasis ?? 'annual';
+  if (basis === 'daily') {
+    return Number((rate * 365).toFixed(2));
+  }
+  if (basis === 'monthly') {
+    const multiplier = debt.scheduleType === 'every_n_days' ? 365 / 30 : 12;
+    return Number((rate * multiplier).toFixed(2));
+  }
+  return Number(rate.toFixed(2));
+}
+
+export function computeDebtCycleInfo(debt: FinanceDebt) {
+  const repaymentType: DebtRepaymentType = debt.repaymentType ?? 'fixed_emi';
+  const scheduleType: DebtScheduleType = debt.scheduleType ?? 'monthly';
+  const cycleDays = Math.max(1, Math.round(Number(debt.cycleDays) || 30));
+  const rateBasis: InterestRateBasis = debt.interestRateBasis ?? 'annual';
+  const rawRate =
+    debt.interestRate !== undefined && Number.isFinite(Number(debt.interestRate))
+      ? Math.max(0, Number(debt.interestRate))
+      : undefined;
+  const balance = Math.max(0, Number(debt.balance) || 0);
+  const effectiveApr = getEffectiveAnnualRate(debt);
+
+  let cyclePayment = Math.max(0, Number(debt.monthlyPayment) || 0);
+  if (repaymentType === 'flexible_principal' && rawRate !== undefined && rawRate > 0) {
+    const frac = rawRate / 100;
+    if (rateBasis === 'daily') {
+      cyclePayment =
+        scheduleType === 'every_n_days' ? balance * frac * cycleDays : balance * frac * (365 / 12);
+    } else if (rateBasis === 'monthly') {
+      cyclePayment =
+        scheduleType === 'every_n_days' ? balance * frac * (cycleDays / 30) : balance * frac;
+    } else {
+      cyclePayment =
+        scheduleType === 'every_n_days' ? balance * frac * (cycleDays / 365) : (balance * frac) / 12;
+    }
+  }
+
+  const monthlyEquivalentPayment =
+    scheduleType === 'every_n_days' ? cyclePayment * (365 / 12 / cycleDays) : cyclePayment;
+
+  const cycleLabel = scheduleType === 'every_n_days' ? `every ${cycleDays} days` : '/mo';
+
+  let rateLabel = 'No interest entered';
+  if (rawRate !== undefined) {
+    if (rateBasis === 'daily') {
+      rateLabel = `${rawRate}%/day (≈${effectiveApr}% APR)`;
+    } else if (rateBasis === 'monthly') {
+      rateLabel = `${rawRate}%/mo (≈${effectiveApr}% APR)`;
+    } else {
+      rateLabel = `${rawRate}%/yr`;
+    }
+  }
+
+  return {
+    repaymentType,
+    scheduleType,
+    cycleDays,
+    rateBasis,
+    effectiveApr,
+    cyclePayment,
+    monthlyEquivalentPayment,
+    cycleLabel,
+    rateLabel,
+  };
+}
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function advanceDueDate(
+  isoDate: string | undefined,
+  scheduleType: DebtScheduleType,
+  cycleDays = 30
+): string {
+  const validMatch = isoDate ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim()) : null;
+  const baseStr = validMatch ? isoDate!.trim() : getLocalTodayIso();
+  const [y, m, d] = baseStr.split('-').map(Number);
+
+  if (scheduleType === 'every_n_days') {
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    dt.setUTCDate(dt.getUTCDate() + Math.max(1, Math.round(cycleDays)));
+    return dt.toISOString().slice(0, 10);
+  }
+
+  // Calendar monthly: clamp day to last day of target month (e.g. Jan 31 -> Feb 28)
+  const targetYear = m === 12 ? y + 1 : y;
+  const targetMonthIndex = m === 12 ? 0 : m;
+  const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonthIndex + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(d, daysInTargetMonth);
+  const dt = new Date(Date.UTC(targetYear, targetMonthIndex, clampedDay));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function daysUntilDate(isoDate?: string, referenceDate?: Date): number | null {
+  if (!isoDate) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return null;
+  const [, ys, ms, ds] = match;
+  const targetUtc = Date.UTC(Number(ys), Number(ms) - 1, Number(ds));
+  const ref = referenceDate ?? new Date();
+  const todayUtc = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
+  return Math.round((targetUtc - todayUtc) / (1000 * 60 * 60 * 24));
+}
+
 export function computeNetWorth(finance: FinanceData) {
   const totalAssets = finance.accounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
   const totalDebts = finance.debts.reduce((sum, d) => sum + (Number(d.balance) || 0), 0);
   const monthlyDebtPayments = finance.debts.reduce(
-    (sum, d) => sum + (Number(d.monthlyPayment) || 0),
+    (sum, d) => sum + computeDebtCycleInfo(d).monthlyEquivalentPayment,
     0
   );
   return {
@@ -178,7 +296,7 @@ export function orderDebtsForPayoff(
     if (method === 'snowball') {
       return (Number(a.balance) || 0) - (Number(b.balance) || 0);
     }
-    const rateDiff = (Number(b.interestRate) || 0) - (Number(a.interestRate) || 0);
+    const rateDiff = getEffectiveAnnualRate(b) - getEffectiveAnnualRate(a);
     if (rateDiff !== 0) return rateDiff;
     return (Number(a.balance) || 0) - (Number(b.balance) || 0);
   });
@@ -228,7 +346,7 @@ export function computeFinanceStage(
       : 17;
 
   const toxicDebts = finance.debts.filter(
-    (d) => (Number(d.balance) || 0) > 0 && (Number(d.interestRate) || 0) > toxicThreshold
+    (d) => (Number(d.balance) || 0) > 0 && getEffectiveAnnualRate(d) > toxicThreshold
   );
   const emiPct = cf.income > 0 ? Math.round((nw.monthlyDebtPayments / cf.income) * 100) : 0;
 

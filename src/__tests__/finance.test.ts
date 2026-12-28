@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  advanceDueDate,
   computeAssetAllocation,
   computeCashFlow,
   computeCoreVsSatellite,
+  computeDebtCycleInfo,
   computeEmergencyFund,
   computeFinanceStage,
   computeFreedomRunway,
   computeMonthlyBills,
+  computeNetWorth,
+  daysUntilDate,
+  getEffectiveAnnualRate,
   orderDebtsForPayoff,
 } from '../services/financeStats';
 import { parseProposals } from '../services/proposalParser';
@@ -319,5 +324,106 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     );
     expect(blockedByToxicDebt.toxicDebts).toHaveLength(1);
     expect(blockedByToxicDebt.earnedStage).toBe('stage2');
+  });
+
+  it('computes effective APR for annual, monthly, and daily rate bases', () => {
+    expect(getEffectiveAnnualRate({ interestRate: 14, interestRateBasis: 'annual' })).toBe(14);
+    expect(
+      getEffectiveAnnualRate({
+        interestRate: 1.5,
+        interestRateBasis: 'monthly',
+        scheduleType: 'monthly',
+      })
+    ).toBe(18);
+    expect(
+      getEffectiveAnnualRate({
+        interestRate: 1.5,
+        interestRateBasis: 'monthly',
+        scheduleType: 'every_n_days',
+        cycleDays: 30,
+      })
+    ).toBe(18.25);
+    expect(
+      getEffectiveAnnualRate({
+        interestRate: 0.05,
+        interestRateBasis: 'daily',
+        scheduleType: 'every_n_days',
+        cycleDays: 30,
+      })
+    ).toBe(18.25);
+  });
+
+  it('handles flexible principal and every-N-days loans accurately', () => {
+    const monthlyBasisDebt = {
+      id: 'd_flex_m',
+      name: 'Flexible 30-day loan',
+      balance: 100000,
+      monthlyPayment: 0,
+      interestRate: 1.5,
+      interestRateBasis: 'monthly' as const,
+      repaymentType: 'flexible_principal' as const,
+      scheduleType: 'every_n_days' as const,
+      cycleDays: 30,
+      updatedAt: '',
+    };
+    const infoM = computeDebtCycleInfo(monthlyBasisDebt);
+    expect(infoM.cyclePayment).toBeCloseTo(1500, 2);
+    expect(infoM.effectiveApr).toBe(18.25);
+    expect(infoM.monthlyEquivalentPayment).toBeCloseTo(1500 * (365 / 12 / 30), 2);
+    expect(infoM.cycleLabel).toBe('every 30 days');
+
+    const dailyBasisDebt = {
+      ...monthlyBasisDebt,
+      id: 'd_flex_d',
+      interestRate: 0.05,
+      interestRateBasis: 'daily' as const,
+    };
+    const infoD = computeDebtCycleInfo(dailyBasisDebt);
+    expect(infoD.cyclePayment).toBeCloseTo(1500, 2);
+    expect(infoD.effectiveApr).toBe(18.25);
+
+    const biweeklyEmi = {
+      id: 'd_bw',
+      name: 'Biweekly loan',
+      balance: 50000,
+      monthlyPayment: 1400,
+      interestRate: 14,
+      interestRateBasis: 'annual' as const,
+      repaymentType: 'fixed_emi' as const,
+      scheduleType: 'every_n_days' as const,
+      cycleDays: 14,
+      updatedAt: '',
+    };
+    const infoBw = computeDebtCycleInfo(biweeklyEmi);
+    expect(infoBw.cyclePayment).toBe(1400);
+    expect(infoBw.monthlyEquivalentPayment).toBeCloseTo(1400 * (365 / 12 / 14), 2);
+
+    const nw = computeNetWorth(makeFinance({ debts: [monthlyBasisDebt] }));
+    expect(nw.monthlyDebtPayments).toBeCloseTo(1500 * (365 / 12 / 30), 2);
+
+    const annual14 = {
+      id: 'd_14',
+      name: 'Bank Loan',
+      balance: 100000,
+      monthlyPayment: 3000,
+      interestRate: 14,
+      updatedAt: '',
+    };
+    expect(orderDebtsForPayoff([annual14, monthlyBasisDebt], 'avalanche').map((d) => d.id)).toEqual([
+      'd_flex_m',
+      'd_14',
+    ]);
+
+    const stage = computeFinanceStage(makeFinance({ toxicAprThreshold: 17, debts: [monthlyBasisDebt] }));
+    expect(stage.toxicDebts.map((d) => d.id)).toEqual(['d_flex_m']);
+  });
+
+  it('advances due dates accurately for every-N-days and calendar monthly schedules', () => {
+    expect(advanceDueDate('2026-01-31', 'every_n_days', 30)).toBe('2026-03-02');
+    expect(advanceDueDate('2026-12-31', 'every_n_days', 30)).toBe('2027-01-30');
+    expect(advanceDueDate('2026-01-31', 'monthly')).toBe('2026-02-28');
+    expect(advanceDueDate('2026-12-15', 'monthly')).toBe('2027-01-15');
+    expect(daysUntilDate('2026-12-31', new Date(2026, 11, 28))).toBe(3);
+    expect(daysUntilDate('2026-12-25', new Date(2026, 11, 28))).toBe(-3);
   });
 });
