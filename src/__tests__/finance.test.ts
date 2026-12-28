@@ -15,6 +15,7 @@ import {
   computeNetWorth,
   daysUntilDate,
   getCreditCardNextDates,
+  getCreditCardStatementWindow,
   getEffectiveAnnualRate,
   orderDebtsForPayoff,
 } from '../services/financeStats';
@@ -658,5 +659,103 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     expect(emi.avgMonthlyEmi).toBeGreaterThan(emi.baseEmi);
     expect(emi.totalExtraCost).toBeGreaterThan(emi.totalBaseInterest);
     expect(emi.effectiveApr).toBeGreaterThan(20); // Fee + GST pushes true APR well above 16%!
+  });
+
+  it('auto-deducts card-linked EMIs and places Month 1 vs Month 2 charges by statement date', () => {
+    const winDec28 = getCreditCardStatementWindow(15, new Date(2026, 11, 28));
+    expect(winDec28.latestStatementDate).toBe('2026-12-15');
+    expect(winDec28.nextStatementDate).toBe('2027-01-15');
+
+    const winJan10 = getCreditCardStatementWindow(15, new Date(2027, 0, 10));
+    expect(winJan10.latestStatementDate).toBe('2026-12-15');
+    expect(winJan10.nextStatementDate).toBe('2027-01-15');
+
+    const winJan16 = getCreditCardStatementWindow(15, new Date(2027, 0, 16));
+    expect(winJan16.latestStatementDate).toBe('2027-01-15');
+    expect(winJan16.nextStatementDate).toBe('2027-02-15');
+
+    const card = {
+      id: 'cc_hdfc',
+      name: 'HDFC Card',
+      statementDay: 15,
+      dueDay: 5,
+      currentBillAmount: 15000,
+      billPaid: false,
+      cashFlowMode: 'include_in_cashflow' as const,
+      updatedAt: '',
+    };
+
+    const bills = [
+      {
+        id: 'b_music',
+        name: 'Music App',
+        amount: 199,
+        frequency: 'monthly' as const,
+        paidViaCardId: 'cc_hdfc',
+        essential: false,
+        active: true,
+        updatedAt: '',
+      },
+      {
+        id: 'b_sim_m2',
+        name: 'Prepaid SIM',
+        amount: 299,
+        frequency: 'prepaid' as const,
+        validityDays: 28,
+        nextDueDate: '2027-01-17', // recharged on 2026-12-20 (> 2026-12-15 -> Month 2!)
+        paidViaCardId: 'cc_hdfc',
+        essential: true,
+        active: true,
+        updatedAt: '',
+      },
+    ];
+
+    const emiM1 = {
+      id: 'd_m1',
+      name: 'Laptop EMI',
+      balance: 10000,
+      monthlyPayment: 1759,
+      interestRate: 20,
+      paidViaCardId: 'cc_hdfc',
+      cardChargeDate: '2026-12-10', // <= 2026-12-15 -> Month 1!
+      updatedAt: '',
+    };
+
+    const emiM2 = {
+      id: 'd_m2',
+      name: 'Phone EMI',
+      balance: 12000,
+      monthlyPayment: 2000,
+      interestRate: 18,
+      paidViaCardId: 'cc_hdfc',
+      cardChargeDate: '2026-12-28', // > 2026-12-15 -> Month 2!
+      updatedAt: '',
+    };
+
+    // On Dec 28, 2026 (latest stmt = Dec 15): Music (199) + Laptop EMI (1759) deducted now;
+    // Prepaid SIM (325) + Phone EMI (2000) queued for Jan 15 statement!
+    const impactDec28 = computeCreditCardCashFlowImpact(
+      card,
+      bills,
+      [emiM1, emiM2],
+      new Date(2026, 11, 28)
+    );
+    expect(impactDec28.linkedBillsMonthly).toBe(199);
+    expect(impactDec28.linkedDebtsMonthly).toBe(1759);
+    expect(impactDec28.totalLinkedCurrent).toBe(1958);
+    expect(impactDec28.netCashFlowAmount).toBe(15000 - 1958);
+    expect(impactDec28.linkedNextCycleMonthly).toBe(325 + 2000);
+
+    // On Jan 16, 2027 (latest stmt = Jan 15): Phone EMI AND Prepaid SIM automatically move into Month 1 deductions!
+    const impactJan16 = computeCreditCardCashFlowImpact(
+      card,
+      bills,
+      [emiM1, emiM2],
+      new Date(2027, 0, 16)
+    );
+    expect(impactJan16.linkedBillsMonthly).toBe(199 + 325);
+    expect(impactJan16.linkedDebtsMonthly).toBe(1759 + 2000);
+    expect(impactJan16.linkedNextCycleMonthly).toBe(0);
+    expect(impactJan16.netCashFlowAmount).toBe(15000 - (199 + 325 + 1759 + 2000));
   });
 });

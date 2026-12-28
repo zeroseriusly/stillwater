@@ -21,6 +21,7 @@ import { buildCopyablePrompt } from '../services/contextBuilder';
 import {
   advanceDueDate,
   ASSET_CATEGORY_META,
+  classifyCardChargeCycle,
   computeAssetAllocation,
   computeBillMonthlyAmount,
   computeCardEmiDetails,
@@ -35,6 +36,7 @@ import {
   computeNetWorth,
   daysUntilDate,
   getCreditCardNextDates,
+  getCreditCardStatementWindow,
   orderDebtsForPayoff,
   STAGE_META,
   type FinancePillar,
@@ -184,6 +186,8 @@ export function FinancesPage() {
   const [debtCycleDays, setDebtCycleDays] = useState('30');
   const [debtDateMode, setDebtDateMode] = useState<'last' | 'next'>('last');
   const [debtDueDate, setDebtDueDate] = useState('');
+  const [debtCardId, setDebtCardId] = useState('');
+  const [debtCardChargeDate, setDebtCardChargeDate] = useState('');
 
   const [payingPrincipalId, setPayingPrincipalId] = useState<string | null>(null);
   const [principalPaidAmount, setPrincipalPaidAmount] = useState('');
@@ -196,6 +200,7 @@ export function FinancesPage() {
   const [billDateMode, setBillDateMode] = useState<'last' | 'next'>('last');
   const [billDueDate, setBillDueDate] = useState('');
   const [billCardId, setBillCardId] = useState('');
+  const [billCardChargeDate, setBillCardChargeDate] = useState('');
   const [billEssential, setBillEssential] = useState(false);
 
   // Credit Card states
@@ -222,6 +227,9 @@ export function FinancesPage() {
   const [partialEmiApr, setPartialEmiApr] = useState('16');
   const [partialProcFee, setPartialProcFee] = useState('');
   const [partialGstPct, setPartialGstPct] = useState(currency === 'INR' ? '18' : '0');
+  const [partialEmiChargeDate, setPartialEmiChargeDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
 
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [goalTitle, setGoalTitle] = useState('');
@@ -253,6 +261,8 @@ export function FinancesPage() {
   const [edDebtCycleDays, setEdDebtCycleDays] = useState('30');
   const [edDebtDateMode, setEdDebtDateMode] = useState<'last' | 'next'>('next');
   const [edDebtDueDate, setEdDebtDueDate] = useState('');
+  const [edDebtCardId, setEdDebtCardId] = useState('');
+  const [edDebtCardChargeDate, setEdDebtCardChargeDate] = useState('');
 
   const [editingBillId, setEditingBillId] = useState<string | null>(null);
   const [edBillName, setEdBillName] = useState('');
@@ -262,6 +272,7 @@ export function FinancesPage() {
   const [edBillDateMode, setEdBillDateMode] = useState<'last' | 'next'>('next');
   const [edBillDueDate, setEdBillDueDate] = useState('');
   const [edBillCardId, setEdBillCardId] = useState('');
+  const [edBillCardChargeDate, setEdBillCardChargeDate] = useState('');
   const [edBillEss, setEdBillEss] = useState(false);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
@@ -365,6 +376,11 @@ export function FinancesPage() {
           scheduleType: debtScheduleType,
           cycleDays: cleanCycleDays,
           nextDueDate: cleanDueDate,
+          paidViaCardId: debtCardId || undefined,
+          cardChargeDate:
+            debtCardId && /^\d{4}-\d{2}-\d{2}$/.test(debtCardChargeDate.trim())
+              ? debtCardChargeDate.trim()
+              : undefined,
           updatedAt: ts,
         },
       ],
@@ -379,6 +395,8 @@ export function FinancesPage() {
     setDebtCycleDays('30');
     setDebtDateMode('last');
     setDebtDueDate('');
+    setDebtCardId('');
+    setDebtCardChargeDate('');
     setShowDebtMore(false);
     setShowDebtForm(false);
     showToast('Debt added.');
@@ -455,6 +473,12 @@ export function FinancesPage() {
           validityDays,
           nextDueDate,
           paidViaCardId: billCardId || undefined,
+          cardChargeDate:
+            billCardId &&
+            billFreq !== 'prepaid' &&
+            /^\d{4}-\d{2}-\d{2}$/.test(billCardChargeDate.trim())
+              ? billCardChargeDate.trim()
+              : undefined,
           essential: billEssential,
           active: true,
           updatedAt: ts,
@@ -468,6 +492,7 @@ export function FinancesPage() {
     setBillDateMode('last');
     setBillDueDate('');
     setBillCardId('');
+    setBillCardChargeDate('');
     setBillEssential(false);
     setShowBillForm(false);
     showToast(billFreq === 'prepaid' ? 'Prepaid recharge added.' : 'Recurring bill added.');
@@ -603,6 +628,10 @@ export function FinancesPage() {
         interestRateBasis: 'annual',
         repaymentType: 'fixed_emi',
         scheduleType: 'monthly',
+        paidViaCardId: card.id,
+        cardChargeDate: /^\d{4}-\d{2}-\d{2}$/.test(partialEmiChargeDate.trim())
+          ? partialEmiChargeDate.trim()
+          : todayIso,
         updatedAt: ts,
       };
     }
@@ -752,6 +781,11 @@ export function FinancesPage() {
               scheduleType: edDebtScheduleType,
               cycleDays: cleanCycleDays,
               nextDueDate: cleanDueDate,
+              paidViaCardId: edDebtCardId || undefined,
+              cardChargeDate:
+                edDebtCardId && /^\d{4}-\d{2}-\d{2}$/.test(edDebtCardChargeDate.trim())
+                  ? edDebtCardChargeDate.trim()
+                  : undefined,
               updatedAt: ts,
             }
           : d
@@ -785,6 +819,12 @@ export function FinancesPage() {
               validityDays,
               nextDueDate,
               paidViaCardId: edBillCardId || undefined,
+              cardChargeDate:
+                edBillCardId &&
+                edBillFreq !== 'prepaid' &&
+                /^\d{4}-\d{2}-\d{2}$/.test(edBillCardChargeDate.trim())
+                  ? edBillCardChargeDate.trim()
+                  : undefined,
               essential: edBillEss,
               updatedAt: ts,
             }
@@ -1547,6 +1587,36 @@ export function FinancesPage() {
                   </select>
                 </div>
               )}
+              {billCardId && billFreq !== 'prepaid' && (() => {
+                const chosenCard = (fin.creditCards ?? []).find((c) => c.id === billCardId);
+                const win = chosenCard
+                  ? getCreditCardStatementWindow(chosenCard.statementDay)
+                  : null;
+                const cyc =
+                  win && /^\d{4}-\d{2}-\d{2}$/.test(billCardChargeDate.trim())
+                    ? classifyCardChargeCycle(billCardChargeDate, win)
+                    : null;
+                return (
+                  <div className="field">
+                    <label className="field-label" htmlFor="bill-charge-date">
+                      Bill deduction date (opt.)
+                    </label>
+                    <input
+                      id="bill-charge-date"
+                      type="date"
+                      className="input"
+                      value={billCardChargeDate}
+                      onChange={(e) => setBillCardChargeDate(e.target.value)}
+                    />
+                    {win && cyc && (
+                      <span className="text-xs text-muted">
+                        → Deducts {cyc === 'current' ? 'from current bill' : 'starting next bill'} (
+                        {cyc === 'current' ? win.latestStatementDate : win.nextStatementDate})
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
             {billFreq === 'prepaid' && (
               <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
@@ -1711,6 +1781,34 @@ export function FinancesPage() {
                         </select>
                       </div>
                     )}
+                    {edBillCardId && edBillFreq !== 'prepaid' && (() => {
+                      const chosenCard = (fin.creditCards ?? []).find((c) => c.id === edBillCardId);
+                      const win = chosenCard
+                        ? getCreditCardStatementWindow(chosenCard.statementDay)
+                        : null;
+                      const cyc =
+                        win && /^\d{4}-\d{2}-\d{2}$/.test(edBillCardChargeDate.trim())
+                          ? classifyCardChargeCycle(edBillCardChargeDate, win)
+                          : null;
+                      return (
+                        <div className="field">
+                          <label className="field-label">Bill deduction date (opt.)</label>
+                          <input
+                            type="date"
+                            className="input"
+                            value={edBillCardChargeDate}
+                            onChange={(e) => setEdBillCardChargeDate(e.target.value)}
+                          />
+                          {win && cyc && (
+                            <span className="text-xs text-muted">
+                              → Deducts{' '}
+                              {cyc === 'current' ? 'from current bill' : 'starting next bill'} (
+                              {cyc === 'current' ? win.latestStatementDate : win.nextStatementDate})
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                   {edBillFreq === 'prepaid' && (
                     <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
@@ -1856,6 +1954,7 @@ export function FinancesPage() {
                       setEdBillDateMode('next');
                       setEdBillDueDate(b.nextDueDate ?? '');
                       setEdBillCardId(b.paidViaCardId ?? '');
+                      setEdBillCardChargeDate(b.cardChargeDate ?? '');
                       setEdBillEss(b.essential);
                     }}
                   >
@@ -2044,7 +2143,7 @@ export function FinancesPage() {
             }
 
             const dates = getCreditCardNextDates(c);
-            const impact = computeCreditCardCashFlowImpact(c, fin.bills);
+            const impact = computeCreditCardCashFlowImpact(c, fin.bills, fin.debts);
             const partialRem = Math.max(0, c.currentBillAmount - parseAmount(partialPaidNow));
             const emiPreview = computeCardEmiDetails({
               principal: partialRem,
@@ -2095,11 +2194,26 @@ export function FinancesPage() {
                     </div>
                     {c.cashFlowMode === 'include_in_cashflow' && impact.statementAmount > 0 && (
                       <div className="text-xs text-muted">
-                        {impact.linkedBillsMonthly > 0
-                          ? `Bill ${fmt(impact.statementAmount)} − ${fmt(impact.linkedBillsMonthly)} linked bills → ${fmt(impact.netCashFlowAmount)} in Cash Flow`
+                        {impact.totalLinkedCurrent > 0
+                          ? `Bill ${fmt(impact.statementAmount)}${
+                              impact.linkedBillsMonthly > 0
+                                ? ` − ${fmt(impact.linkedBillsMonthly)} bills`
+                                : ''
+                            }${
+                              impact.linkedDebtsMonthly > 0
+                                ? ` − ${fmt(impact.linkedDebtsMonthly)} EMIs`
+                                : ''
+                            } → ${fmt(impact.netCashFlowAmount)} in Cash Flow`
                           : `${fmt(impact.netCashFlowAmount)} counted in Cash Flow`}
                       </div>
                     )}
+                    {c.cashFlowMode === 'include_in_cashflow' &&
+                      impact.linkedNextCycleMonthly > 0 && (
+                        <div className="text-xs text-muted">
+                          Next statement ({impact.nextStatementDate}) will also auto-deduct{' '}
+                          {fmt(impact.linkedNextCycleMonthly)}.
+                        </div>
+                      )}
                     {c.cashFlowMode === 'already_counted' &&
                       impact.statementAmount > 0 &&
                       cf.totalOut > 0 &&
@@ -2139,6 +2253,9 @@ export function FinancesPage() {
                           creditCards: (prev.creditCards ?? []).filter((item) => item.id !== c.id),
                           bills: prev.bills.map((b) =>
                             b.paidViaCardId === c.id ? { ...b, paidViaCardId: undefined } : b
+                          ),
+                          debts: prev.debts.map((d) =>
+                            d.paidViaCardId === c.id ? { ...d, paidViaCardId: undefined } : d
                           ),
                         }))
                       }
@@ -2180,6 +2297,7 @@ export function FinancesPage() {
                           setPartialPaidNow('');
                           setPartialKind('revolving');
                           setPartialGstPct(currency === 'INR' ? '18' : '0');
+                          setPartialEmiChargeDate(new Date().toISOString().slice(0, 10));
                           setEnteringBillCardId(null);
                         }}
                       >
@@ -2308,6 +2426,31 @@ export function FinancesPage() {
                               onChange={(e) => setPartialGstPct(e.target.value)}
                             />
                           </div>
+                          {(() => {
+                            const win = getCreditCardStatementWindow(c.statementDay);
+                            const cyc = /^\d{4}-\d{2}-\d{2}$/.test(partialEmiChargeDate.trim())
+                              ? classifyCardChargeCycle(partialEmiChargeDate, win)
+                              : null;
+                            return (
+                              <div className="field">
+                                <label className="field-label">First EMI deduction date</label>
+                                <input
+                                  type="date"
+                                  className="input"
+                                  value={partialEmiChargeDate}
+                                  onChange={(e) => setPartialEmiChargeDate(e.target.value)}
+                                />
+                                {cyc && (
+                                  <span className="text-xs text-muted">
+                                    → Deducts{' '}
+                                    {cyc === 'current'
+                                      ? `from current bill (${win.latestStatementDate})`
+                                      : `starting next bill (${win.nextStatementDate})`}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })()}
                         </>
                       )}
                     </div>
@@ -2559,6 +2702,54 @@ export function FinancesPage() {
                         </span>
                       )}
                   </div>
+                  {(fin.creditCards ?? []).length > 0 && (
+                    <div className="field">
+                      <label className="field-label">Paid via</label>
+                      <select
+                        aria-label="Debt paid via card"
+                        className="select"
+                        value={debtCardId}
+                        onChange={(e) => setDebtCardId(e.target.value)}
+                      >
+                        <option value="">Bank / UPI / Cash</option>
+                        {(fin.creditCards ?? []).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {debtCardId && (() => {
+                    const chosenCard = (fin.creditCards ?? []).find((c) => c.id === debtCardId);
+                    const win = chosenCard
+                      ? getCreditCardStatementWindow(chosenCard.statementDay)
+                      : null;
+                    const cyc =
+                      win && /^\d{4}-\d{2}-\d{2}$/.test(debtCardChargeDate.trim())
+                        ? classifyCardChargeCycle(debtCardChargeDate, win)
+                        : null;
+                    return (
+                      <div className="field">
+                        <label className="field-label">Deduction / first charge date (opt.)</label>
+                        <input
+                          type="date"
+                          className="input"
+                          aria-label="Debt card deduction date"
+                          value={debtCardChargeDate}
+                          onChange={(e) => setDebtCardChargeDate(e.target.value)}
+                        />
+                        {win && cyc && (
+                          <span className="text-xs text-muted">
+                            → Deducts{' '}
+                            {cyc === 'current'
+                              ? `from current bill (${win.latestStatementDate})`
+                              : `starting next bill (${win.nextStatementDate})`}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -2770,6 +2961,54 @@ export function FinancesPage() {
                             </span>
                           )}
                       </div>
+                      {(fin.creditCards ?? []).length > 0 && (
+                        <div className="field">
+                          <label className="field-label">Paid via</label>
+                          <select
+                            aria-label="Edit debt paid via card"
+                            className="select"
+                            value={edDebtCardId}
+                            onChange={(e) => setEdDebtCardId(e.target.value)}
+                          >
+                            <option value="">Bank / UPI / Cash</option>
+                            {(fin.creditCards ?? []).map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                      {edDebtCardId && (() => {
+                        const chosenCard = (fin.creditCards ?? []).find((c) => c.id === edDebtCardId);
+                        const win = chosenCard
+                          ? getCreditCardStatementWindow(chosenCard.statementDay)
+                          : null;
+                        const cyc =
+                          win && /^\d{4}-\d{2}-\d{2}$/.test(edDebtCardChargeDate.trim())
+                            ? classifyCardChargeCycle(edDebtCardChargeDate, win)
+                            : null;
+                        return (
+                          <div className="field">
+                            <label className="field-label">Deduction / first charge date (opt.)</label>
+                            <input
+                              type="date"
+                              className="input"
+                              aria-label="Edit debt card deduction date"
+                              value={edDebtCardChargeDate}
+                              onChange={(e) => setEdDebtCardChargeDate(e.target.value)}
+                            />
+                            {win && cyc && (
+                              <span className="text-xs text-muted">
+                                → Deducts{' '}
+                                {cyc === 'current'
+                                  ? `from current bill (${win.latestStatementDate})`
+                                  : `starting next bill (${win.nextStatementDate})`}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
                   {edDebtRate.trim() && (
@@ -2831,6 +3070,18 @@ export function FinancesPage() {
               );
             }
             subtitleParts.push(info.rateLabel);
+            if (d.paidViaCardId) {
+              const linkedCard = (fin.creditCards ?? []).find((c) => c.id === d.paidViaCardId);
+              if (linkedCard) {
+                const win = getCreditCardStatementWindow(linkedCard.statementDay);
+                const cyc = classifyCardChargeCycle(d.cardChargeDate, win);
+                subtitleParts.push(
+                  cyc === 'next'
+                    ? `via ${linkedCard.name} (starts ${win.nextStatementDate} bill)`
+                    : `via ${linkedCard.name}`
+                );
+              }
+            }
 
             return (
               <div
@@ -2897,11 +3148,14 @@ export function FinancesPage() {
                         setEdDebtCycleDays(String(d.cycleDays ?? 30));
                         setEdDebtDateMode('next');
                         setEdDebtDueDate(d.nextDueDate ?? '');
+                        setEdDebtCardId(d.paidViaCardId ?? '');
+                        setEdDebtCardChargeDate(d.cardChargeDate ?? '');
                         setEdShowDebtMore(
                           d.repaymentType === 'flexible_principal' ||
                             d.scheduleType === 'every_n_days' ||
                             Boolean(d.interestRateBasis && d.interestRateBasis !== 'annual') ||
-                            Boolean(d.nextDueDate)
+                            Boolean(d.nextDueDate) ||
+                            Boolean(d.paidViaCardId)
                         );
                       }}
                     >

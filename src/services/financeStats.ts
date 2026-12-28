@@ -82,7 +82,8 @@ export function computeCashFlow(finance: FinanceData) {
   const trackedDebts = includeTracked ? Math.round(nw.monthlyDebtPayments) : 0;
   const trackedCardSpend = includeTracked
     ? (finance.creditCards ?? []).reduce(
-        (sum, c) => sum + computeCreditCardCashFlowImpact(c, finance.bills).netCashFlowAmount,
+        (sum, c) =>
+          sum + computeCreditCardCashFlowImpact(c, finance.bills, finance.debts).netCashFlowAmount,
         0
       )
     : 0;
@@ -285,24 +286,120 @@ export function getCreditCardNextDates(
   };
 }
 
+function subtractDaysIso(isoDate: string, days: number): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return undefined;
+  const [, ys, ms, ds] = match;
+  const dt = new Date(Date.UTC(Number(ys), Number(ms) - 1, Number(ds)));
+  dt.setUTCDate(dt.getUTCDate() - Math.max(0, Math.round(days)));
+  return dt.toISOString().slice(0, 10);
+}
+
+export function getCreditCardStatementWindow(
+  statementDay: number,
+  referenceDate: Date = new Date()
+) {
+  const y = referenceDate.getFullYear();
+  const m = referenceDate.getMonth();
+  const d = referenceDate.getDate();
+  const stmtDay = Math.min(31, Math.max(1, Math.round(Number(statementDay) || 1)));
+  const thisMonthLastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const clampedStmtThisMonth = Math.min(stmtDay, thisMonthLastDay);
+
+  if (d >= clampedStmtThisMonth) {
+    return {
+      previousStatementDate: clampIsoDateForMonth(y, m - 1, stmtDay),
+      latestStatementDate: clampIsoDateForMonth(y, m, stmtDay),
+      nextStatementDate: clampIsoDateForMonth(y, m + 1, stmtDay),
+    };
+  }
+  return {
+    previousStatementDate: clampIsoDateForMonth(y, m - 2, stmtDay),
+    latestStatementDate: clampIsoDateForMonth(y, m - 1, stmtDay),
+    nextStatementDate: clampIsoDateForMonth(y, m, stmtDay),
+  };
+}
+
+export function classifyCardChargeCycle(
+  chargeDate: string | undefined,
+  window: { previousStatementDate: string; latestStatementDate: string; nextStatementDate: string },
+  isPeriodicCharge = false
+): 'current' | 'next' {
+  if (!chargeDate || !/^\d{4}-\d{2}-\d{2}$/.test(chargeDate.trim())) {
+    return 'current';
+  }
+  const clean = chargeDate.trim();
+  if (clean > window.latestStatementDate) {
+    return 'next';
+  }
+  if (isPeriodicCharge && clean <= window.previousStatementDate) {
+    return 'next';
+  }
+  return 'current';
+}
+
 export function computeCreditCardCashFlowImpact(
   card: CreditCardItem,
-  bills: RecurringBill[]
+  bills: RecurringBill[],
+  debts: FinanceDebt[] = [],
+  referenceDate: Date = new Date()
 ) {
-  const linkedBillsMonthly = Math.round(
-    bills
-      .filter((b) => b.active && b.paidViaCardId === card.id)
-      .reduce((sum, b) => sum + computeBillMonthlyAmount(b), 0)
-  );
+  const window = getCreditCardStatementWindow(card.statementDay, referenceDate);
+
+  let linkedBillsCurrent = 0;
+  let linkedDebtsCurrent = 0;
+  let linkedNextCycle = 0;
+
+  for (const b of bills) {
+    if (!b.active || b.paidViaCardId !== card.id) continue;
+    const chargeDate =
+      b.frequency === 'prepaid' && b.nextDueDate
+        ? subtractDaysIso(b.nextDueDate, Math.max(1, Math.round(Number(b.validityDays) || 28))) ??
+          b.cardChargeDate
+        : b.cardChargeDate;
+    const cycle = classifyCardChargeCycle(chargeDate, window, b.frequency === 'prepaid');
+    const amt = computeBillMonthlyAmount(b);
+    if (cycle === 'current') {
+      linkedBillsCurrent += amt;
+    } else {
+      linkedNextCycle += amt;
+    }
+  }
+
+  for (const d of debts) {
+    if ((Number(d.balance) || 0) <= 0 || d.paidViaCardId !== card.id) continue;
+    const chargeDate = d.cardChargeDate
+      ? d.cardChargeDate
+      : d.scheduleType === 'every_n_days' && d.nextDueDate
+        ? subtractDaysIso(d.nextDueDate, Math.max(1, Math.round(Number(d.cycleDays) || 30)))
+        : undefined;
+    const cycle = classifyCardChargeCycle(chargeDate, window, d.scheduleType === 'every_n_days');
+    const amt = computeDebtCycleInfo(d).monthlyEquivalentPayment;
+    if (cycle === 'current') {
+      linkedDebtsCurrent += amt;
+    } else {
+      linkedNextCycle += amt;
+    }
+  }
+
+  const linkedBillsMonthly = Math.round(linkedBillsCurrent);
+  const linkedDebtsMonthly = Math.round(linkedDebtsCurrent);
+  const totalLinkedCurrent = linkedBillsMonthly + linkedDebtsMonthly;
+  const linkedNextCycleMonthly = Math.round(linkedNextCycle);
   const statementAmount = Math.max(0, Number(card.currentBillAmount) || 0);
   const netCashFlowAmount =
     card.cashFlowMode === 'include_in_cashflow'
-      ? Math.max(0, Math.round(statementAmount - linkedBillsMonthly))
+      ? Math.max(0, Math.round(statementAmount - totalLinkedCurrent))
       : 0;
 
   return {
     statementAmount,
     linkedBillsMonthly,
+    linkedDebtsMonthly,
+    totalLinkedCurrent,
+    linkedNextCycleMonthly,
+    latestStatementDate: window.latestStatementDate,
+    nextStatementDate: window.nextStatementDate,
     netCashFlowAmount,
   };
 }

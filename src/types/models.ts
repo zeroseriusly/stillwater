@@ -67,6 +67,8 @@ export interface FinanceDebt {
   scheduleType?: DebtScheduleType;
   cycleDays?: number;
   nextDueDate?: string;
+  paidViaCardId?: string;
+  cardChargeDate?: string; // YYYY-MM-DD, optional deduction/first-charge date for card cycle
   updatedAt: string;
 }
 
@@ -95,6 +97,7 @@ export interface RecurringBill {
   validityDays?: number;
   nextDueDate?: string;
   paidViaCardId?: string;
+  cardChargeDate?: string; // YYYY-MM-DD, optional deduction/charge date for card cycle
   essential: boolean;
   active: boolean;
   updatedAt: string;
