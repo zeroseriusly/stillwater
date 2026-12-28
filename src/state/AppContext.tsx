@@ -54,6 +54,11 @@ import {
 } from '../types/models';
 import { computeDaysAway, findNeglectedPriorities } from '../services/contextBuilder';
 import { syncWithGoogleDrive } from '../services/googleDrive';
+import {
+  saveBackupFile,
+  shareBackupFile,
+  type BackupActionResult,
+} from '../services/nativeBackup';
 import { parseProposals } from '../services/proposalParser';
 import { createId, nowIso } from '../utils/idAndDate';
 import {
@@ -116,7 +121,8 @@ interface AppContextValue {
   resetAllData: () => Promise<void>;
   updateSettings: (partial: Partial<AppSettings>) => Promise<void>;
   updateSecrets: (secrets: LocalSecrets) => void;
-  downloadBackup: () => Promise<void>;
+  downloadBackup: () => Promise<BackupActionResult>;
+  shareBackup: () => Promise<BackupActionResult>;
   restoreBackup: (payload: BackupPayload, mode: 'merge' | 'replace') => Promise<void>;
   runGoogleDriveSync: () => Promise<void>;
 
@@ -580,50 +586,47 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     showToast('All local entries have been cleared.');
   }, [data.settings.theme, setDataSynced, showToast]);
 
-  const downloadBackup = useCallback(async () => {
-    const payload = await exportBackupPayload();
-    const json = JSON.stringify(payload, null, 2);
-    const dateStamp = new Date().toISOString().slice(0, 10);
-    const fileName = `stillwater-backup-${dateStamp}.json`;
-
-    // On Android/mobile, prefer the native Share sheet so users can send backups
-    // straight to Google Drive, Files, or another device in 2 taps.
+  const downloadBackup = useCallback(async (): Promise<BackupActionResult> => {
     try {
-      const file = new File([json], fileName, { type: 'application/json' });
-      if (
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({ files: [file], title: 'Stillwater Backup' });
+      const payload = await exportBackupPayload();
+      const json = JSON.stringify(payload, null, 2);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const fileName = `stillwater-backup-${dateStamp}.json`;
+
+      const result = await saveBackupFile(fileName, json);
+      if (result.ok) {
         await updateSettings({ lastBackupAt: nowIso() });
-        showToast('Backup shared.');
-        return;
       }
+      if (result.message) {
+        showToast(result.message);
+      }
+      return result;
     } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
+      const msg = err instanceof Error ? err.message : 'Could not save backup file on this device.';
+      showToast(msg);
+      return { ok: false, message: msg };
     }
+  }, [showToast, updateSettings]);
 
+  const shareBackup = useCallback(async (): Promise<BackupActionResult> => {
     try {
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      await updateSettings({ lastBackupAt: nowIso() });
-      showToast('Backup downloaded.');
-    } catch {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(json).catch(() => undefined);
+      const payload = await exportBackupPayload();
+      const json = JSON.stringify(payload, null, 2);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const fileName = `stillwater-backup-${dateStamp}.json`;
+
+      const result = await shareBackupFile(fileName, json);
+      if (result.ok) {
         await updateSettings({ lastBackupAt: nowIso() });
-        showToast('Backup copied to clipboard.');
-      } else {
-        showToast('Could not export backup on this device.');
       }
+      if (!result.cancelled && result.message) {
+        showToast(result.message);
+      }
+      return result;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not share backup from this device.';
+      showToast(msg);
+      return { ok: false, message: msg };
     }
   }, [showToast, updateSettings]);
 
@@ -1604,6 +1607,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateSettings,
     updateSecrets,
     downloadBackup,
+    shareBackup,
     restoreBackup,
     runGoogleDriveSync,
     upsertLifeArea,

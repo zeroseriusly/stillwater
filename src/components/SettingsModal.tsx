@@ -5,6 +5,7 @@ import {
   ChevronUp,
   Cloud,
   Copy,
+  Download,
   ExternalLink,
   KeyRound,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { testGeminiKey } from '../services/gemini';
+import { isNativeAndroid } from '../services/nativeBackup';
 import type { BackupPayload, CurrencyCode, ThemePreference } from '../types/models';
 import { CURRENCY_OPTIONS } from '../utils/currency';
 import { formatShortDate, safeCopyText } from '../utils/idAndDate';
@@ -32,6 +34,7 @@ export function SettingsModal() {
     simulateBreak,
     reopenOnboarding,
     downloadBackup,
+    shareBackup,
     restoreBackup,
     runGoogleDriveSync,
     syncing,
@@ -48,6 +51,8 @@ export function SettingsModal() {
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [confirmReset, setConfirmReset] = useState(false);
   const [showAdvancedDrive, setShowAdvancedDrive] = useState(false);
+  const [backupFeedback, setBackupFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const isAndroid = isNativeAndroid();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
@@ -77,6 +82,20 @@ export function SettingsModal() {
       await runGoogleDriveSync();
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : 'Sync did not finish.');
+    }
+  };
+
+  const handleSaveBackup = async () => {
+    const result = await downloadBackup();
+    if (!result.cancelled && result.message) {
+      setBackupFeedback({ ok: result.ok, text: result.message });
+    }
+  };
+
+  const handleShareBackup = async () => {
+    const result = await shareBackup();
+    if (!result.cancelled && result.message) {
+      setBackupFeedback({ ok: result.ok, text: result.message });
     }
   };
 
@@ -301,15 +320,19 @@ export function SettingsModal() {
 
             <div className="card-quiet stack-sm">
               <p className="text-sm text-secondary" style={{ lineHeight: 1.5 }}>
-                <strong>Zero setup needed.</strong> On your Android phone, tap{' '}
-                <strong>Backup to Google Drive</strong> → pick <strong>Drive</strong> → tap{' '}
-                <strong>Save</strong>. On a computer, it downloads a <code>.json</code> file you
-                can drop into Google Drive.
+                <strong>Zero setup needed.</strong> Save a backup straight to{' '}
+                <strong>{isAndroid ? 'Downloads/Stillwater/' : 'your computer'}</strong>, or tap{' '}
+                <strong>Share to Google Drive</strong> → pick <strong>Drive</strong> →{' '}
+                <strong>Save</strong>.
               </p>
               <div className="row-wrap" style={{ marginTop: 2 }}>
-                <button type="button" className="btn btn-primary btn-sm" onClick={downloadBackup}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveBackup}>
+                  <Download size={14} />
+                  {isAndroid ? 'Save Backup to Phone' : 'Download Backup File'}
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleShareBackup}>
                   <Cloud size={14} />
-                  Backup to Google Drive
+                  Share to Google Drive
                 </button>
                 <button
                   type="button"
@@ -332,11 +355,23 @@ export function SettingsModal() {
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json"
+                  accept=".json,application/json,text/plain,*/*"
                   style={{ display: 'none' }}
                   onChange={handleFileSelected}
                 />
               </div>
+              {backupFeedback && (
+                <p
+                  className="text-xs"
+                  style={{
+                    color: backupFeedback.ok ? 'var(--accent)' : 'var(--danger)',
+                    wordBreak: 'break-word',
+                    marginTop: 2,
+                  }}
+                >
+                  {backupFeedback.text}
+                </p>
+              )}
               <div className="row-wrap text-xs text-muted" style={{ justifyContent: 'space-between' }}>
                 <span>
                   {data.settings.lastBackupAt
