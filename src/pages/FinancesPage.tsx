@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Bell,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import { buildCopyablePrompt } from '../services/contextBuilder';
+import { requestNotificationPermission } from '../services/notifications';
 import {
   advanceDueDate,
   ASSET_CATEGORY_META,
@@ -41,19 +43,20 @@ import {
   STAGE_META,
   type FinancePillar,
 } from '../services/financeStats';
-import type {
-  AIMode,
-  AssetCategory,
-  BillFrequency,
-  CreditCardCashFlowMode,
-  CreditCardItem,
-  CurrencyCode,
-  DebtRepaymentType,
-  DebtScheduleType,
-  FinanceDebt,
-  FinanceLevel,
-  InterestRateBasis,
-  RecurringBill,
+import {
+  DEFAULT_NOTIFICATION_SETTINGS,
+  type AIMode,
+  type AssetCategory,
+  type BillFrequency,
+  type CreditCardCashFlowMode,
+  type CreditCardItem,
+  type CurrencyCode,
+  type DebtRepaymentType,
+  type DebtScheduleType,
+  type FinanceDebt,
+  type FinanceLevel,
+  type InterestRateBasis,
+  type RecurringBill,
 } from '../types/models';
 import { CURRENCY_OPTIONS, formatMoney, getCurrencySymbol } from '../utils/currency';
 import { createId, formatShortDate, nowIso, safeCopyText } from '../utils/idAndDate';
@@ -109,7 +112,16 @@ function PillarBadge({ pillar }: { pillar: FinancePillar }) {
 }
 
 export function FinancesPage() {
-  const { data, updateFinance, addGoal, openReflectWithPrompt, setActiveTab, showToast } = useApp();
+  const {
+    data,
+    updateFinance,
+    updateSettings,
+    setSettingsOpen,
+    addGoal,
+    openReflectWithPrompt,
+    setActiveTab,
+    showToast,
+  } = useApp();
   const fin = data.finance;
   const currency = fin.currency;
   const sym = getCurrencySymbol(currency);
@@ -171,6 +183,44 @@ export function FinancesPage() {
 
   // Local form states
   const [showAiPartner, setShowAiPartner] = useState(false);
+  const [openSections, setOpenSections] = useState<{
+    safety: boolean;
+    bills: boolean;
+    cards: boolean;
+    debts: boolean;
+    goals: boolean;
+  }>({
+    safety: false,
+    bills: false,
+    cards: false,
+    debts: false,
+    goals: false,
+  });
+  const toggleSection = (key: keyof typeof openSections) =>
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  const openSection = (key: keyof typeof openSections) =>
+    setOpenSections((prev) => ({ ...prev, [key]: true }));
+  const notificationsEnabled = Boolean(data.settings.notifications?.enabled);
+  const hasDueTrackedItems =
+    (fin.creditCards ?? []).length > 0 ||
+    fin.bills.some((b) => b.active && b.frequency === 'prepaid') ||
+    fin.debts.some((d) => (Number(d.balance) || 0) > 0 && Boolean(d.nextDueDate));
+  const handleEnableRemindersQuick = async () => {
+    const granted = await requestNotificationPermission();
+    if (!granted) {
+      setSettingsOpen(true);
+      showToast('Turn on notifications in Settings to receive reminders.');
+      return;
+    }
+    await updateSettings({
+      notifications: {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...(data.settings.notifications ?? {}),
+        enabled: true,
+      },
+    });
+    showToast('Calm reminders turned on! Change time anytime in Settings.');
+  };
   const [aiQuestion, setAiQuestion] = useState('');
   const [snapNote, setSnapNote] = useState('');
 
@@ -1393,90 +1443,173 @@ export function FinancesPage() {
         </div>
       </section>
 
+      {/* Quiet 1-line reminders shortcut (shown only while notifications are off) */}
+      {!notificationsEnabled && hasDueTrackedItems && (
+        <section
+          className="card-quiet row-between"
+          style={{ flexWrap: 'wrap', gap: 10, padding: '10px 14px' }}
+          aria-label="Reminder shortcut"
+        >
+          <span className="row text-sm text-secondary" style={{ gap: 8 }}>
+            <Bell size={14} color="var(--accent)" />
+            Want a quiet reminder before due dates?
+          </span>
+          <div className="row" style={{ gap: 6 }}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+              onClick={handleEnableRemindersQuick}
+            >
+              Turn on reminders
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+              onClick={() => setSettingsOpen(true)}
+            >
+              Settings
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Safety Cushion / Emergency Fortress */}
       <section className="card stack-md">
-        <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <span className="section-label">Safety Cushion / Emergency Fortress</span>
-          <PillarBadge pillar="Safe" />
-        </div>
-
-        <div className="stat-grid">
-          <div className="field">
-            <label className="field-label" htmlFor="fin-ef-current">
-              Safe Cash Available ({sym})
-            </label>
-            <input
-              id="fin-ef-current"
-              type="number"
-              min={0}
-              className="input"
-              value={fin.emergencyFundCurrent || ''}
-              placeholder="Savings / liquid FD"
-              onChange={(e) =>
-                updateFinance((prev) => ({
-                  ...prev,
-                  emergencyFundCurrent: parseAmount(e.target.value),
-                }))
-              }
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="fin-ef-target">
-              Full Fortress Target (months)
-            </label>
-            <input
-              id="fin-ef-target"
-              type="number"
-              min={3}
-              max={24}
-              className="input"
-              value={fin.emergencyFundTargetMonths}
-              onChange={(e) =>
-                updateFinance((prev) => ({
-                  ...prev,
-                  emergencyFundTargetMonths: Math.max(3, Number(e.target.value) || 6),
-                }))
-              }
-            />
-          </div>
-        </div>
-
-        <div className="stack-sm" style={{ gap: 6 }}>
-          <div className="progress-track">
-            <div className="progress-fill" style={{ width: `${ef.progressPct}%` }} />
-          </div>
-          <div className="row-between text-xs text-muted" style={{ flexWrap: 'wrap' }}>
-            <span>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => toggleSection('safety')}
+            aria-expanded={openSections.safety}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left',
+              cursor: 'pointer',
+              flex: 1,
+              minWidth: 200,
+            }}
+          >
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {openSections.safety ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              <span className="section-label">Safety Cushion / Emergency Fortress</span>
+              <PillarBadge pillar="Safe" />
+            </div>
+            <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {ef.monthlyBase > 0
-                ? `${ef.monthsCovered.toFixed(1)} of ${ef.targetMonths} months covered (Stage 1 starter: 1.0 mo)`
-                : 'Enter monthly Needs above to measure months covered'}
-            </span>
-            {ef.targetAmount > 0 && <span>Full target: {fmt(ef.targetAmount)}</span>}
-          </div>
+                ? `${ef.monthsCovered.toFixed(1)} / ${ef.targetMonths} mo · Safe cash ${fmt(ef.current)}`
+                : `Safe cash ${fmt(ef.current)}`}
+            </p>
+          </button>
         </div>
+
+        {openSections.safety && (
+          <>
+            <div className="stat-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="fin-ef-current">
+                  Safe Cash Available ({sym})
+                </label>
+                <input
+                  id="fin-ef-current"
+                  type="number"
+                  min={0}
+                  className="input"
+                  value={fin.emergencyFundCurrent || ''}
+                  placeholder="Savings / liquid FD"
+                  onChange={(e) =>
+                    updateFinance((prev) => ({
+                      ...prev,
+                      emergencyFundCurrent: parseAmount(e.target.value),
+                    }))
+                  }
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="fin-ef-target">
+                  Full Fortress Target (months)
+                </label>
+                <input
+                  id="fin-ef-target"
+                  type="number"
+                  min={3}
+                  max={24}
+                  className="input"
+                  value={fin.emergencyFundTargetMonths}
+                  onChange={(e) =>
+                    updateFinance((prev) => ({
+                      ...prev,
+                      emergencyFundTargetMonths: Math.max(3, Number(e.target.value) || 6),
+                    }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="stack-sm" style={{ gap: 6 }}>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${ef.progressPct}%` }} />
+              </div>
+              <div className="row-between text-xs text-muted" style={{ flexWrap: 'wrap' }}>
+                <span>
+                  {ef.monthlyBase > 0
+                    ? `${ef.monthsCovered.toFixed(1)} of ${ef.targetMonths} months covered (Stage 1 starter: 1.0 mo)`
+                    : 'Enter monthly Needs above to measure months covered'}
+                </span>
+                {ef.targetAmount > 0 && <span>Full target: {fmt(ef.targetAmount)}</span>}
+              </div>
+            </div>
+          </>
+        )}
       </section>
 
       {/* Quiet Leaks — Recurring Bills & Subscriptions (Moved up to Stage 1) */}
       <section className="card stack-md">
-        <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <div className="stack-sm" style={{ gap: 2 }}>
-            <div className="row" style={{ gap: 8 }}>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => toggleSection('bills')}
+            aria-expanded={openSections.bills}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left',
+              cursor: 'pointer',
+              flex: 1,
+              minWidth: 200,
+            }}
+          >
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {openSections.bills ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Quiet Leaks — Recurring Bills & Subscriptions</span>
               <PillarBadge pillar="Abled" />
             </div>
-            <p className="text-xs text-muted">
-              Active total: {fmt(bills.totalMonthly)}/mo (Essential {fmt(bills.essentialMonthly)} ·
-              Optional {fmt(bills.optionalMonthly)})
+            <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
+              {fin.bills.filter((b) => b.active).length} active · {fmt(bills.totalMonthly)}/mo
+              (Essential {fmt(bills.essentialMonthly)} · Optional {fmt(bills.optionalMonthly)})
             </p>
-          </div>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setShowBillForm(!showBillForm)}
+            onClick={() => {
+              if (!openSections.bills) {
+                openSection('bills');
+                setShowBillForm(true);
+              } else {
+                setShowBillForm(!showBillForm);
+              }
+            }}
           >
             <Plus size={14} /> Add bill
           </button>
         </div>
+
+        {openSections.bills && (
+          <>
 
         {showBillForm && (
           <form className="card-quiet stack-sm" onSubmit={handleAddBill}>
@@ -1979,30 +2112,58 @@ export function FinancesPage() {
             );
           })
         )}
+          </>
+        )}
       </section>
 
-      {/* Credit Cards (Optional — Way A & Way B with linked bill subtraction + Card EMI calc) */}
+      {/* Credit Cards (Optional — plain-English leftover tracking + Card EMI calc) */}
       <section className="card stack-md">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div className="stack-sm" style={{ gap: 2 }}>
-            <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => toggleSection('cards')}
+            aria-expanded={openSections.cards}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left',
+              cursor: 'pointer',
+              flex: 1,
+              minWidth: 200,
+            }}
+          >
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {openSections.cards ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">
                 <CreditCard size={13} /> Credit Cards
               </span>
               <PillarBadge pillar="Abled" />
             </div>
-            <p className="text-xs text-muted">
-              Track statement &amp; due dates once a month — zero daily swipe logging.
+            <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
+              {(fin.creditCards ?? []).length === 0
+                ? 'None added — skip if you don’t use one'
+                : `${(fin.creditCards ?? []).length} ${(fin.creditCards ?? []).length === 1 ? 'card' : 'cards'} · ${(fin.creditCards ?? []).filter((c) => !c.billPaid && c.currentBillAmount > 0).length} unpaid`}
             </p>
-          </div>
+          </button>
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            onClick={() => setShowCardForm(!showCardForm)}
+            onClick={() => {
+              if (!openSections.cards) {
+                openSection('cards');
+                setShowCardForm(true);
+              } else {
+                setShowCardForm(!showCardForm);
+              }
+            }}
           >
             <Plus size={14} /> Add credit card
           </button>
         </div>
+
+        {openSections.cards && (
+          <>
 
         {showCardForm && (
           <form className="card-quiet stack-sm" onSubmit={handleAddCreditCard}>
@@ -2045,16 +2206,23 @@ export function FinancesPage() {
                 />
               </div>
               <div className="field">
-                <label className="field-label" htmlFor="cc-mode">How to count in Cash Flow</label>
+                <label className="field-label" htmlFor="cc-mode">
+                  Count this card&apos;s bill in your leftover money?
+                </label>
                 <select
                   id="cc-mode"
                   className="select"
                   value={cardCfMode}
                   onChange={(e) => setCardCfMode(e.target.value as CreditCardCashFlowMode)}
                 >
-                  <option value="already_counted">Already counted in Needs/Wants (Way A)</option>
-                  <option value="include_in_cashflow">Count bill in Cash Flow minus linked bills (Way B)</option>
+                  <option value="already_counted">No — I already counted this spending above</option>
+                  <option value="include_in_cashflow">Yes — subtract this card&apos;s bill from my leftover</option>
                 </select>
+                {cardCfMode === 'include_in_cashflow' && (
+                  <span className="text-xs text-muted">
+                    Any bills or EMIs linked to this card won&apos;t be counted twice.
+                  </span>
+                )}
               </div>
             </div>
             <div className="row">
@@ -2111,15 +2279,20 @@ export function FinancesPage() {
                       />
                     </div>
                     <div className="field">
-                      <label className="field-label">How to count in Cash Flow</label>
+                      <label className="field-label">Count this card&apos;s bill in your leftover money?</label>
                       <select
                         className="select"
                         value={edCardCfMode}
                         onChange={(e) => setEdCardCfMode(e.target.value as CreditCardCashFlowMode)}
                       >
-                        <option value="already_counted">Already counted in Needs/Wants (Way A)</option>
-                        <option value="include_in_cashflow">Count bill in Cash Flow minus linked bills (Way B)</option>
+                        <option value="already_counted">No — I already counted this spending above</option>
+                        <option value="include_in_cashflow">Yes — subtract this card&apos;s bill from my leftover</option>
                       </select>
+                      {edCardCfMode === 'include_in_cashflow' && (
+                        <span className="text-xs text-muted">
+                          Any bills or EMIs linked to this card won&apos;t be counted twice.
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="row">
@@ -2190,7 +2363,7 @@ export function FinancesPage() {
                     </div>
                     <div className="text-xs text-muted">
                       Statement: {ordinalDay(c.statementDay)} · Due: {ordinalDay(c.dueDay)} ·{' '}
-                      {c.cashFlowMode === 'include_in_cashflow' ? 'Way B (in Cash Flow)' : 'Way A (already counted)'}
+                      {c.cashFlowMode === 'include_in_cashflow' ? 'Counts in leftover' : 'Just tracks due date'}
                     </div>
                     {c.cashFlowMode === 'include_in_cashflow' && impact.statementAmount > 0 && (
                       <div className="text-xs text-muted">
@@ -2203,8 +2376,8 @@ export function FinancesPage() {
                               impact.linkedDebtsMonthly > 0
                                 ? ` − ${fmt(impact.linkedDebtsMonthly)} EMIs`
                                 : ''
-                            } → ${fmt(impact.netCashFlowAmount)} in Cash Flow`
-                          : `${fmt(impact.netCashFlowAmount)} counted in Cash Flow`}
+                            } → ${fmt(impact.netCashFlowAmount)} from leftover`
+                          : `${fmt(impact.netCashFlowAmount)} counted from leftover`}
                       </div>
                     )}
                     {c.cashFlowMode === 'include_in_cashflow' &&
@@ -2487,23 +2660,59 @@ export function FinancesPage() {
             );
           })
         )}
+          </>
+        )}
       </section>
 
       {/* Debt Triage List (Moved up to Stage 1, default >17% APR editable) */}
       <section className="card stack-md">
         <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
-          <div className="stack-sm" style={{ gap: 2 }}>
-            <div className="row" style={{ gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => toggleSection('debts')}
+            aria-expanded={openSections.debts}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left',
+              cursor: 'pointer',
+              flex: 1,
+              minWidth: 200,
+            }}
+          >
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {openSections.debts ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Debt Triage List</span>
               <PillarBadge pillar="Safe" />
             </div>
-            <p className="text-xs text-muted">
-              Monthly EMIs: {fmt(nw.monthlyDebtPayments)}
-              {cf.income > 0 ? ` (${stage.emiPct}% of income · healthy ceiling ≤30%)` : ''}
+            <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
+              {fin.debts.length === 0
+                ? fin.noDebtsConfirmed
+                  ? 'Debt-free ✓'
+                  : 'None listed'
+                : `${fin.debts.length} ${fin.debts.length === 1 ? 'debt' : 'debts'} · ${fmt(nw.monthlyDebtPayments)}/mo${cf.income > 0 ? ` (${stage.emiPct}% of income)` : ''}`}
             </p>
-          </div>
+          </button>
 
-          <div className="row-wrap">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => {
+              if (!openSections.debts) {
+                openSection('debts');
+                setShowDebtForm(true);
+              } else {
+                setShowDebtForm(!showDebtForm);
+              }
+            }}
+          >
+            <Plus size={14} /> Add debt
+          </button>
+        </div>
+
+        {openSections.debts && (
+          <>
             <label className="row text-xs text-muted" style={{ gap: 5 }}>
               High-interest cutoff:
               <input
@@ -2522,15 +2731,6 @@ export function FinancesPage() {
               />
               % APR
             </label>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => setShowDebtForm(!showDebtForm)}
-            >
-              <Plus size={14} /> Add debt
-            </button>
-          </div>
-        </div>
 
         {showDebtForm && (() => {
           const previewDebt: FinanceDebt = {
@@ -3251,32 +3451,67 @@ export function FinancesPage() {
             or below 30% for breathing room.
           </p>
         )}
+          </>
+        )}
       </section>
 
       {/* Financial Goals / Sinking Funds (Linked to Direction) */}
       <section className="card stack-md">
-        <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <div className="row" style={{ gap: 8 }}>
-            <span className="section-label">Financial Goals & Sinking Funds</span>
-            <PillarBadge pillar="Successful" />
-          </div>
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <button
+            type="button"
+            onClick={() => toggleSection('goals')}
+            aria-expanded={openSections.goals}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              padding: 0,
+              textAlign: 'left',
+              cursor: 'pointer',
+              flex: 1,
+              minWidth: 200,
+            }}
+          >
+            <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+              {openSections.goals ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+              <span className="section-label">Financial Goals & Sinking Funds</span>
+              <PillarBadge pillar="Successful" />
+            </div>
+            <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
+              {financialGoals.length === 0
+                ? 'None active yet'
+                : `${financialGoals.length} active ${financialGoals.length === 1 ? 'goal' : 'goals'}`}
+            </p>
+          </button>
           <div className="row">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setActiveTab('direction')}
-            >
-              Open Direction
-            </button>
+            {openSections.goals && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setActiveTab('direction')}
+              >
+                Open Direction
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setShowGoalForm(!showGoalForm)}
+              onClick={() => {
+                if (!openSections.goals) {
+                  openSection('goals');
+                  setShowGoalForm(true);
+                } else {
+                  setShowGoalForm(!showGoalForm);
+                }
+              }}
             >
               <Plus size={14} /> Add goal
             </button>
           </div>
         </div>
+
+        {openSections.goals && (
+          <>
 
         {showGoalForm && (
           <form className="card-quiet stack-sm" onSubmit={handleAddFinancialGoal}>
@@ -3328,6 +3563,8 @@ export function FinancesPage() {
               {g.why && <p className="text-xs text-muted">{g.why}</p>}
             </div>
           ))
+        )}
+          </>
         )}
       </section>
 
