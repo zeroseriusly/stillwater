@@ -269,12 +269,13 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     expect(s2.qualifiedStage3).toBe(false);
 
     // Loan at 15% APR passes default 17% cutoff!
+    // Monthly needs = 25000 manual + 4000 mandatory debt = 29000 => 6mo fortress = 174000
     const okMarketLoan = computeFinanceStage(
       makeFinance({
         monthlyIncome: 50000,
         monthlyNeeds: 25000,
         monthlyWants: 10000,
-        emergencyFundCurrent: 150000,
+        emergencyFundCurrent: 174000,
         emergencyFundTargetMonths: 6,
         toxicAprThreshold: 17,
         protection: {
@@ -471,5 +472,90 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     expect(summary.optionalMonthly).toBeCloseTo(expected84, 2);
     expect(summary.totalMonthly).toBeCloseTo(expected28 + expected84, 2);
     expect(advanceDueDate('2026-12-31', 'every_n_days', 28)).toBe('2027-01-28');
+  });
+
+  it('auto-syncs active bills and unpaid debts into cash flow and emergency fund', () => {
+    const base = makeFinance({
+      monthlyIncome: 60000,
+      monthlyNeeds: 20000,
+      monthlyWants: 5000,
+      emergencyFundCurrent: 25000,
+      emergencyFundTargetMonths: 6,
+      bills: [
+        {
+          id: 'b_ess',
+          name: 'Mobile SIM',
+          amount: 299,
+          frequency: 'prepaid',
+          validityDays: 28,
+          essential: true,
+          active: true,
+          updatedAt: '',
+        },
+        {
+          id: 'b_opt',
+          name: 'Music App',
+          amount: 199,
+          frequency: 'monthly',
+          essential: false,
+          active: true,
+          updatedAt: '',
+        },
+      ],
+      debts: [
+        {
+          id: 'd_active',
+          name: 'Flex Loan',
+          balance: 80000,
+          monthlyPayment: 0,
+          interestRate: 1.5,
+          interestRateBasis: 'monthly',
+          repaymentType: 'flexible_principal',
+          scheduleType: 'every_n_days',
+          cycleDays: 30,
+          updatedAt: '',
+        },
+        {
+          id: 'd_paid_off',
+          name: 'Old Paid Loan',
+          balance: 0,
+          monthlyPayment: 5000,
+          interestRate: 12,
+          updatedAt: '',
+        },
+      ],
+    });
+
+    const synced = computeCashFlow(base);
+    expect(synced.includeTracked).toBe(true);
+    expect(synced.essentialBills).toBe(325);
+    expect(synced.optionalBills).toBe(199);
+    expect(synced.trackedDebts).toBe(1217); // 1200 * (365/12/30) rounded; paid-off debt excluded
+    expect(synced.needs).toBe(20000 + 325 + 1217);
+    expect(synced.wants).toBe(5000 + 199);
+    expect(synced.totalOut).toBe(26741);
+    expect(synced.leftover).toBe(60000 - 26741);
+
+    const ef = computeEmergencyFund(base);
+    expect(ef.monthlyBase).toBe(synced.needs);
+    expect(ef.targetAmount).toBe(synced.needs * 6);
+
+    // Pausing optional subscription increases leftover by 199 immediately
+    const paused = computeCashFlow({
+      ...base,
+      bills: base.bills.map((b) => (b.id === 'b_opt' ? { ...b, active: false } : b)),
+    });
+    expect(paused.optionalBills).toBe(0);
+    expect(paused.leftover).toBe(synced.leftover + 199);
+
+    // Opting out falls back to manual-only Needs/Wants
+    const manualOnly = computeCashFlow({
+      ...base,
+      includeBillsAndDebtsInCashFlow: false,
+    });
+    expect(manualOnly.includeTracked).toBe(false);
+    expect(manualOnly.needs).toBe(20000);
+    expect(manualOnly.wants).toBe(5000);
+    expect(manualOnly.leftover).toBe(35000);
   });
 });

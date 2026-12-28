@@ -111,6 +111,7 @@ export interface FinanceData {
   monthlyIncome: number;
   monthlyNeeds: number;
   monthlyWants: number;
+  includeBillsAndDebtsInCashFlow?: boolean;
   emergencyFundCurrent: number;
   emergencyFundTargetMonths: number;
   noDebtsConfirmed?: boolean;
@@ -323,6 +324,7 @@ export const DEFAULT_FINANCE_DATA: FinanceData = {
   monthlyIncome: 0,
   monthlyNeeds: 0,
   monthlyWants: 0,
+  includeBillsAndDebtsInCashFlow: true,
   emergencyFundCurrent: 0,
   emergencyFundTargetMonths: 6,
   noDebtsConfirmed: false,

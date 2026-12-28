@@ -69,13 +69,37 @@ export const ASSET_CATEGORY_META: Record<
 
 export function computeCashFlow(finance: FinanceData) {
   const income = Math.max(0, Number(finance.monthlyIncome) || 0);
-  const needs = Math.max(0, Number(finance.monthlyNeeds) || 0);
-  const wants = Math.max(0, Number(finance.monthlyWants) || 0);
+  const manualNeeds = Math.max(0, Number(finance.monthlyNeeds) || 0);
+  const manualWants = Math.max(0, Number(finance.monthlyWants) || 0);
+  const includeTracked = finance.includeBillsAndDebtsInCashFlow !== false;
+
+  const bills = computeMonthlyBills(finance);
+  const nw = computeNetWorth(finance);
+
+  const essentialBills = includeTracked ? Math.round(bills.essentialMonthly) : 0;
+  const optionalBills = includeTracked ? Math.round(bills.optionalMonthly) : 0;
+  const trackedDebts = includeTracked ? Math.round(nw.monthlyDebtPayments) : 0;
+
+  const needs = manualNeeds + essentialBills + trackedDebts;
+  const wants = manualWants + optionalBills;
   const totalOut = needs + wants;
   const leftover = income - totalOut;
   const savingsRatePct = income > 0 ? Math.round((leftover / income) * 100) : 0;
 
-  return { income, needs, wants, totalOut, leftover, savingsRatePct };
+  return {
+    income,
+    manualNeeds,
+    manualWants,
+    essentialBills,
+    optionalBills,
+    trackedDebts,
+    includeTracked,
+    needs,
+    wants,
+    totalOut,
+    leftover,
+    savingsRatePct,
+  };
 }
 
 export function computeEmergencyFund(finance: FinanceData) {
@@ -85,10 +109,8 @@ export function computeEmergencyFund(finance: FinanceData) {
   const current =
     finance.emergencyFundCurrent > 0 ? finance.emergencyFundCurrent : accountsFlagged;
   const targetMonths = Math.max(1, Number(finance.emergencyFundTargetMonths) || 6);
-  const monthlyBase =
-    finance.monthlyNeeds > 0
-      ? finance.monthlyNeeds
-      : Math.max(0, finance.monthlyNeeds + finance.monthlyWants);
+  const cf = computeCashFlow(finance);
+  const monthlyBase = cf.needs > 0 ? cf.needs : Math.max(0, cf.needs + cf.wants);
   const targetAmount = monthlyBase * targetMonths;
   const monthsCovered = monthlyBase > 0 ? current / monthlyBase : 0;
   const progressPct =
@@ -216,7 +238,8 @@ export function computeNetWorth(finance: FinanceData) {
   const totalAssets = finance.accounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
   const totalDebts = finance.debts.reduce((sum, d) => sum + (Number(d.balance) || 0), 0);
   const monthlyDebtPayments = finance.debts.reduce(
-    (sum, d) => sum + computeDebtCycleInfo(d).monthlyEquivalentPayment,
+    (sum, d) =>
+      sum + ((Number(d.balance) || 0) > 0 ? computeDebtCycleInfo(d).monthlyEquivalentPayment : 0),
     0
   );
   return {

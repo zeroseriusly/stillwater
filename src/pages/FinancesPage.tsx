@@ -1018,7 +1018,7 @@ export function FinancesPage() {
           </div>
           <div className="field">
             <label className="field-label" htmlFor="fin-needs">
-              Needs / Essentials ({sym})
+              {cf.includeTracked ? `Other Needs / Essentials (${sym})` : `Needs / Essentials (${sym})`}
             </label>
             <input
               id="fin-needs"
@@ -1026,15 +1026,30 @@ export function FinancesPage() {
               min={0}
               className="input"
               value={fin.monthlyNeeds || ''}
-              placeholder="Rent, food, bills"
+              placeholder={
+                cf.includeTracked
+                  ? 'Rent, groceries (excl. bills & loans)'
+                  : 'Rent, food, bills'
+              }
               onChange={(e) =>
                 updateFinance((prev) => ({ ...prev, monthlyNeeds: parseAmount(e.target.value) }))
               }
             />
+            {cf.includeTracked && (cf.essentialBills > 0 || cf.trackedDebts > 0) && (
+              <span className="text-xs text-muted">
+                {[
+                  cf.essentialBills > 0 ? `+ ${fmt(cf.essentialBills)} bills` : '',
+                  cf.trackedDebts > 0 ? `+ ${fmt(cf.trackedDebts)} debts` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}{' '}
+                → <strong>Total Needs: {fmt(cf.needs)}</strong>
+              </span>
+            )}
           </div>
           <div className="field">
             <label className="field-label" htmlFor="fin-wants">
-              Wants / Lifestyle ({sym})
+              {cf.includeTracked ? `Other Wants / Lifestyle (${sym})` : `Wants / Lifestyle (${sym})`}
             </label>
             <input
               id="fin-wants"
@@ -1042,13 +1057,36 @@ export function FinancesPage() {
               min={0}
               className="input"
               value={fin.monthlyWants || ''}
-              placeholder="Eating out, shopping"
+              placeholder={
+                cf.includeTracked
+                  ? 'Dining, shopping (excl. subscriptions)'
+                  : 'Eating out, shopping'
+              }
               onChange={(e) =>
                 updateFinance((prev) => ({ ...prev, monthlyWants: parseAmount(e.target.value) }))
               }
             />
+            {cf.includeTracked && cf.optionalBills > 0 && (
+              <span className="text-xs text-muted">
+                + {fmt(cf.optionalBills)} subscriptions → <strong>Total Wants: {fmt(cf.wants)}</strong>
+              </span>
+            )}
           </div>
         </div>
+
+        <label className="row text-xs text-secondary" style={{ cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={cf.includeTracked}
+            onChange={(e) =>
+              updateFinance((prev) => ({
+                ...prev,
+                includeBillsAndDebtsInCashFlow: e.target.checked,
+              }))
+            }
+          />
+          Auto-include active bills &amp; debt payments in Cash Flow
+        </label>
 
         <div className="stat-grid">
           <div className="stat-tile">
@@ -1059,6 +1097,9 @@ export function FinancesPage() {
             >
               {fmt(cf.leftover)}
             </span>
+            {cf.totalOut > 0 && (
+              <span className="text-xs text-muted">Total out: {fmt(cf.totalOut)}/mo</span>
+            )}
           </div>
           <div className="stat-tile">
             <span className="text-xs text-muted">Savings Rate</span>
