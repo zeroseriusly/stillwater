@@ -1309,7 +1309,6 @@ export function FinancesPage() {
       <section className="card stack-md">
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <span className="section-label">Monthly Cash Flow & Pulse</span>
-          <PillarBadge pillar="Abled" />
         </div>
 
         <div className="stat-grid">
@@ -1495,7 +1494,6 @@ export function FinancesPage() {
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {openSections.safety ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Safety Cushion / Emergency Fortress</span>
-              <PillarBadge pillar="Safe" />
             </div>
             <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {ef.monthlyBase > 0
@@ -1585,7 +1583,6 @@ export function FinancesPage() {
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {openSections.bills ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Quiet Leaks — Recurring Bills & Subscriptions</span>
-              <PillarBadge pillar="Abled" />
             </div>
             <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {fin.bills.filter((b) => b.active).length} active · {fmt(bills.totalMonthly)}/mo
@@ -2138,7 +2135,6 @@ export function FinancesPage() {
               <span className="section-label">
                 <CreditCard size={13} /> Credit Cards
               </span>
-              <PillarBadge pillar="Abled" />
             </div>
             <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {(fin.creditCards ?? []).length === 0
@@ -2684,7 +2680,6 @@ export function FinancesPage() {
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {openSections.debts ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Debt Triage List</span>
-              <PillarBadge pillar="Safe" />
             </div>
             <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {fin.debts.length === 0
@@ -3475,7 +3470,6 @@ export function FinancesPage() {
             <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
               {openSections.goals ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
               <span className="section-label">Financial Goals & Sinking Funds</span>
-              <PillarBadge pillar="Successful" />
             </div>
             <p className="text-xs text-muted" style={{ margin: '2px 0 0 21px' }}>
               {financialGoals.length === 0
@@ -3578,7 +3572,6 @@ export function FinancesPage() {
                 <ShieldCheck size={15} color="var(--accent)" />
                 <span className="section-label">Protection Shield Checklist</span>
               </div>
-              <PillarBadge pillar="Safe" />
             </div>
 
             <div className="stack-sm">
@@ -3655,7 +3648,6 @@ export function FinancesPage() {
               <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
                 <div className="row" style={{ gap: 8 }}>
                   <span className="section-label">Debt Payoff Order</span>
-                  <PillarBadge pillar="Safe" />
                 </div>
                 <div className="segmented">
                   <button
@@ -3701,7 +3693,6 @@ export function FinancesPage() {
           <section className="card stack-md">
             <div className="row-between" style={{ flexWrap: 'wrap' }}>
               <span className="section-label">Monthly Net Worth Snapshots</span>
-              <PillarBadge pillar="Abled" />
             </div>
 
             <div className="stat-grid">
@@ -3845,7 +3836,6 @@ export function FinancesPage() {
               <div className="stack-sm" style={{ gap: 2 }}>
                 <div className="row" style={{ gap: 8 }}>
                   <span className="section-label">Accounts & Growth Investments</span>
-                  <PillarBadge pillar="Successful" />
                 </div>
                 <p className="text-xs text-muted">
                   Total assets: {fmt(nw.totalAssets)} · Add at least 1 non-cash growth account for
@@ -4043,10 +4033,6 @@ export function FinancesPage() {
           <section className="card stack-md">
             <div className="row-between" style={{ flexWrap: 'wrap' }}>
               <span className="section-label">Target Allocation & Core vs. Satellite</span>
-              <div className="row" style={{ gap: 5 }}>
-                <PillarBadge pillar="Abled" />
-                <PillarBadge pillar="Safe" />
-              </div>
             </div>
 
             {allocation.length > 0 ? (
@@ -4156,7 +4142,6 @@ export function FinancesPage() {
             <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
               <div className="row" style={{ gap: 8 }}>
                 <span className="section-label">Freedom Runway & FI Horizon</span>
-                <PillarBadge pillar="Successful" />
               </div>
               <label className="row text-xs text-muted" style={{ gap: 5 }}>
                 FI multiplier:
@@ -4218,7 +4203,6 @@ export function FinancesPage() {
             <div className="row-between" style={{ flexWrap: 'wrap' }}>
               <div className="row" style={{ gap: 8 }}>
                 <span className="section-label">Major Financial Decisions Log</span>
-                <PillarBadge pillar="Abled" />
               </div>
               <button
                 type="button"
