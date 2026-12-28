@@ -1,5 +1,6 @@
 import type {
   AssetCategory,
+  CreditCardItem,
   DebtRepaymentType,
   DebtScheduleType,
   FinanceAccount,
@@ -79,9 +80,15 @@ export function computeCashFlow(finance: FinanceData) {
   const essentialBills = includeTracked ? Math.round(bills.essentialMonthly) : 0;
   const optionalBills = includeTracked ? Math.round(bills.optionalMonthly) : 0;
   const trackedDebts = includeTracked ? Math.round(nw.monthlyDebtPayments) : 0;
+  const trackedCardSpend = includeTracked
+    ? (finance.creditCards ?? []).reduce(
+        (sum, c) => sum + computeCreditCardCashFlowImpact(c, finance.bills).netCashFlowAmount,
+        0
+      )
+    : 0;
 
   const needs = manualNeeds + essentialBills + trackedDebts;
-  const wants = manualWants + optionalBills;
+  const wants = manualWants + optionalBills + trackedCardSpend;
   const totalOut = needs + wants;
   const leftover = income - totalOut;
   const savingsRatePct = income > 0 ? Math.round((leftover / income) * 100) : 0;
@@ -93,6 +100,7 @@ export function computeCashFlow(finance: FinanceData) {
     essentialBills,
     optionalBills,
     trackedDebts,
+    trackedCardSpend,
     includeTracked,
     needs,
     wants,
@@ -232,6 +240,131 @@ export function daysUntilDate(isoDate?: string, referenceDate?: Date): number | 
   const ref = referenceDate ?? new Date();
   const todayUtc = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
   return Math.round((targetUtc - todayUtc) / (1000 * 60 * 60 * 24));
+}
+
+function clampIsoDateForMonth(year: number, monthIndex: number, day: number): string {
+  const normalizedYear = year + Math.floor(monthIndex / 12);
+  const normalizedMonth = ((monthIndex % 12) + 12) % 12;
+  const lastDay = new Date(Date.UTC(normalizedYear, normalizedMonth + 1, 0)).getUTCDate();
+  const clamped = Math.min(Math.max(1, Math.round(day)), lastDay);
+  return new Date(Date.UTC(normalizedYear, normalizedMonth, clamped)).toISOString().slice(0, 10);
+}
+
+export function getCreditCardNextDates(
+  card: Pick<CreditCardItem, 'statementDay' | 'dueDay' | 'billPaid'>,
+  referenceDate: Date = new Date()
+) {
+  const y = referenceDate.getFullYear();
+  const m = referenceDate.getMonth();
+  const d = referenceDate.getDate();
+
+  const stmtDay = Math.min(31, Math.max(1, Math.round(Number(card.statementDay) || 1)));
+  const dueDay = Math.min(31, Math.max(1, Math.round(Number(card.dueDay) || 1)));
+  const thisMonthLastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+
+  const clampedStmtToday = Math.min(stmtDay, thisMonthLastDay);
+  const isStatementDayToday = d === clampedStmtToday;
+  const nextStatementDate =
+    d <= clampedStmtToday
+      ? clampIsoDateForMonth(y, m, stmtDay)
+      : clampIsoDateForMonth(y, m + 1, stmtDay);
+
+  const clampedDueToday = Math.min(dueDay, thisMonthLastDay);
+  const nextDueDate = card.billPaid
+    ? clampIsoDateForMonth(y, m + 1, dueDay)
+    : d <= clampedDueToday
+      ? clampIsoDateForMonth(y, m, dueDay)
+      : clampIsoDateForMonth(y, m + 1, dueDay);
+
+  return {
+    nextStatementDate,
+    nextDueDate,
+    isStatementDayToday,
+    daysUntilStatement: daysUntilDate(nextStatementDate, referenceDate) ?? 0,
+    daysUntilDue: daysUntilDate(nextDueDate, referenceDate) ?? 0,
+  };
+}
+
+export function computeCreditCardCashFlowImpact(
+  card: CreditCardItem,
+  bills: RecurringBill[]
+) {
+  const linkedBillsMonthly = Math.round(
+    bills
+      .filter((b) => b.active && b.paidViaCardId === card.id)
+      .reduce((sum, b) => sum + computeBillMonthlyAmount(b), 0)
+  );
+  const statementAmount = Math.max(0, Number(card.currentBillAmount) || 0);
+  const netCashFlowAmount =
+    card.cashFlowMode === 'include_in_cashflow'
+      ? Math.max(0, Math.round(statementAmount - linkedBillsMonthly))
+      : 0;
+
+  return {
+    statementAmount,
+    linkedBillsMonthly,
+    netCashFlowAmount,
+  };
+}
+
+export function computeCardEmiDetails(input: {
+  principal: number;
+  tenureMonths: number;
+  annualRatePct: number;
+  processingFee?: number;
+  gstPct?: number;
+}) {
+  const P = Math.max(0, Number(input.principal) || 0);
+  const n = Math.max(1, Math.round(Number(input.tenureMonths) || 6));
+  const annualRate = Math.max(0, Number(input.annualRatePct) || 0);
+  const gstRate = Math.max(0, Number(input.gstPct) || 0) / 100;
+  const r = annualRate / 100 / 12;
+
+  const baseEmi =
+    P === 0
+      ? 0
+      : r === 0
+        ? P / n
+        : (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+
+  const totalBaseInterest = Math.max(0, baseEmi * n - P);
+  const interestGst = totalBaseInterest * gstRate;
+  const avgMonthlyEmi = (P + totalBaseInterest + interestGst) / n;
+  const feeWithGst = Math.max(0, Number(input.processingFee) || 0) * (1 + gstRate);
+  const totalExtraCost = totalBaseInterest + interestGst + feeWithGst;
+
+  // Solve for true effective monthly rate via bisection: PV(avgMonthlyEmi, n, m) = P - feeWithGst
+  let effectiveApr = 0;
+  const netProceeds = P - feeWithGst;
+  if (P > 0 && totalExtraCost > 0 && netProceeds > 0) {
+    let low = 0;
+    let high = 0.5; // up to 600% APR upper bound
+    const pvAt = (rate: number) =>
+      rate === 0 ? avgMonthlyEmi * n : avgMonthlyEmi * ((1 - Math.pow(1 + rate, -n)) / rate);
+
+    while (pvAt(high) > netProceeds && high < 5) {
+      high *= 2;
+    }
+    for (let i = 0; i < 35; i++) {
+      const mid = (low + high) / 2;
+      if (pvAt(mid) > netProceeds) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    effectiveApr = Number((((low + high) / 2) * 12 * 100).toFixed(1));
+  }
+
+  return {
+    baseEmi: Math.round(baseEmi),
+    avgMonthlyEmi: Math.round(avgMonthlyEmi),
+    totalBaseInterest: Math.round(totalBaseInterest),
+    interestGst: Math.round(interestGst),
+    feeWithGst: Math.round(feeWithGst),
+    totalExtraCost: Math.round(totalExtraCost),
+    effectiveApr,
+  };
 }
 
 export function computeNetWorth(finance: FinanceData) {

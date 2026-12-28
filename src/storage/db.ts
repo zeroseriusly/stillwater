@@ -130,6 +130,7 @@ export function sanitizeFinanceData(
     accounts: Array.isArray(input.accounts) ? input.accounts : [],
     debts: Array.isArray(input.debts) ? input.debts : [],
     bills: Array.isArray(input.bills) ? input.bills : [],
+    creditCards: Array.isArray(input.creditCards) ? input.creditCards : [],
     snapshots: Array.isArray(input.snapshots) ? input.snapshots : [],
     decisions: Array.isArray(input.decisions) ? input.decisions : [],
   };
@@ -422,6 +423,7 @@ export function mergePayloads(
     accounts: mergeByUpdatedAt(localFin.accounts, remoteFin.accounts),
     debts: mergeByUpdatedAt(localFin.debts, remoteFin.debts),
     bills: mergeByUpdatedAt(localFin.bills, remoteFin.bills),
+    creditCards: mergeByUpdatedAt(localFin.creditCards, remoteFin.creditCards),
     snapshots: mergeByUpdatedAt(localFin.snapshots, remoteFin.snapshots).sort((a, b) =>
       b.createdAt.localeCompare(a.createdAt)
     ),

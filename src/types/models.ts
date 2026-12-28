@@ -72,6 +72,21 @@ export interface FinanceDebt {
 
 export type BillFrequency = 'monthly' | 'yearly' | 'prepaid';
 
+export type CreditCardCashFlowMode = 'already_counted' | 'include_in_cashflow';
+
+export interface CreditCardItem {
+  id: string;
+  name: string;
+  statementDay: number; // 1..31
+  dueDay: number; // 1..31
+  currentBillAmount: number;
+  billPaid: boolean;
+  cashFlowMode: CreditCardCashFlowMode;
+  lastBillRecordedAt?: string;
+  lastPaidAt?: string;
+  updatedAt: string;
+}
+
 export interface RecurringBill {
   id: string;
   name: string;
@@ -79,6 +94,7 @@ export interface RecurringBill {
   frequency: BillFrequency;
   validityDays?: number;
   nextDueDate?: string;
+  paidViaCardId?: string;
   essential: boolean;
   active: boolean;
   updatedAt: string;
@@ -124,6 +140,7 @@ export interface FinanceData {
   accounts: FinanceAccount[];
   debts: FinanceDebt[];
   bills: RecurringBill[];
+  creditCards: CreditCardItem[];
   snapshots: NetWorthSnapshot[];
   decisions: FinanceDecision[];
   updatedAt: string;
@@ -337,6 +354,7 @@ export const DEFAULT_FINANCE_DATA: FinanceData = {
   accounts: [],
   debts: [],
   bills: [],
+  creditCards: [],
   snapshots: [],
   decisions: [],
   updatedAt: '',

@@ -5,7 +5,7 @@ import {
 } from '../types/models';
 import { formatMoney } from '../utils/currency';
 import { getFirstOpenStep } from '../utils/stepTree';
-import { computeDebtCycleInfo } from './financeStats';
+import { computeDebtCycleInfo, getCreditCardNextDates } from './financeStats';
 
 export interface ScheduledReminder {
   id: number;
@@ -116,6 +116,39 @@ export function buildReminderPlan(
           body: `${debt.name}${amtText} is due today.`,
           triggerAtMillis: dueTs,
         });
+      }
+    }
+
+    for (const card of data.finance.creditCards ?? []) {
+      const dates = getCreditCardNextDates(card, now);
+      const stmtTs = localTimestampForIsoDate(dates.nextStatementDate, 0, hour, minute);
+      if (stmtTs && stmtTs > nowMs && stmtTs <= maxFutureMs) {
+        raw.push({
+          title: `Stillwater · ${card.name} statement out`,
+          body: `Check your bank message and enter this month's total bill for ${card.name}.`,
+          triggerAtMillis: stmtTs,
+        });
+      }
+
+      if (!card.billPaid) {
+        const amtText =
+          card.currentBillAmount > 0
+            ? ` (${formatMoney(card.currentBillAmount, currency)})`
+            : '';
+        for (const [offset, whenLabel] of [
+          [-3, 'due in 3 days'],
+          [-1, 'due tomorrow'],
+          [0, 'due today'],
+        ] as Array<[number, string]>) {
+          const ts = localTimestampForIsoDate(dates.nextDueDate, offset, hour, minute);
+          if (ts && ts > nowMs && ts <= maxFutureMs) {
+            raw.push({
+              title: `Stillwater · ${card.name} bill ${whenLabel}`,
+              body: `${card.name}${amtText} is ${whenLabel}.`,
+              triggerAtMillis: ts,
+            });
+          }
+        }
       }
     }
   }

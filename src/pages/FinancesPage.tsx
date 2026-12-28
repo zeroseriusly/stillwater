@@ -7,6 +7,7 @@ import {
   Circle,
   ClipboardPaste,
   Copy,
+  CreditCard,
   Edit3,
   Lock,
   Plus,
@@ -22,8 +23,10 @@ import {
   ASSET_CATEGORY_META,
   computeAssetAllocation,
   computeBillMonthlyAmount,
+  computeCardEmiDetails,
   computeCashFlow,
   computeCoreVsSatellite,
+  computeCreditCardCashFlowImpact,
   computeDebtCycleInfo,
   computeEmergencyFund,
   computeFinanceStage,
@@ -31,6 +34,7 @@ import {
   computeMonthlyBills,
   computeNetWorth,
   daysUntilDate,
+  getCreditCardNextDates,
   orderDebtsForPayoff,
   STAGE_META,
   type FinancePillar,
@@ -39,6 +43,8 @@ import type {
   AIMode,
   AssetCategory,
   BillFrequency,
+  CreditCardCashFlowMode,
+  CreditCardItem,
   CurrencyCode,
   DebtRepaymentType,
   DebtScheduleType,
@@ -63,6 +69,27 @@ const ASSET_CATEGORIES: AssetCategory[] = [
 function parseAmount(raw: string): number {
   const num = Number(raw.replace(/,/g, '').trim());
   return Number.isFinite(num) && num >= 0 ? num : 0;
+}
+
+function ordinalDay(day: number): string {
+  const n = Math.min(31, Math.max(1, Math.round(day)));
+  const mod100 = n % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+  if (n % 10 === 1) return `${n}st`;
+  if (n % 10 === 2) return `${n}nd`;
+  if (n % 10 === 3) return `${n}rd`;
+  return `${n}th`;
+}
+
+function resolveDueDateInput(
+  rawDate: string,
+  mode: 'last' | 'next',
+  scheduleType: DebtScheduleType,
+  cycleDays: number
+): string | undefined {
+  const clean = rawDate.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return undefined;
+  return mode === 'last' ? advanceDueDate(clean, scheduleType, cycleDays) : clean;
 }
 
 function PillarBadge({ pillar }: { pillar: FinancePillar }) {
@@ -155,6 +182,7 @@ export function FinancesPage() {
   const [debtRepaymentType, setDebtRepaymentType] = useState<DebtRepaymentType>('fixed_emi');
   const [debtScheduleType, setDebtScheduleType] = useState<DebtScheduleType>('monthly');
   const [debtCycleDays, setDebtCycleDays] = useState('30');
+  const [debtDateMode, setDebtDateMode] = useState<'last' | 'next'>('last');
   const [debtDueDate, setDebtDueDate] = useState('');
 
   const [payingPrincipalId, setPayingPrincipalId] = useState<string | null>(null);
@@ -165,8 +193,35 @@ export function FinancesPage() {
   const [billAmount, setBillAmount] = useState('');
   const [billFreq, setBillFreq] = useState<BillFrequency>('monthly');
   const [billValidityDays, setBillValidityDays] = useState('28');
+  const [billDateMode, setBillDateMode] = useState<'last' | 'next'>('last');
   const [billDueDate, setBillDueDate] = useState('');
+  const [billCardId, setBillCardId] = useState('');
   const [billEssential, setBillEssential] = useState(false);
+
+  // Credit Card states
+  const [showCardForm, setShowCardForm] = useState(false);
+  const [cardName, setCardName] = useState('');
+  const [cardStmtDay, setCardStmtDay] = useState('15');
+  const [cardDueDay, setCardDueDay] = useState('5');
+  const [cardCfMode, setCardCfMode] = useState<CreditCardCashFlowMode>('already_counted');
+
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [edCardName, setEdCardName] = useState('');
+  const [edCardStmtDay, setEdCardStmtDay] = useState('15');
+  const [edCardDueDay, setEdCardDueDay] = useState('5');
+  const [edCardCfMode, setEdCardCfMode] = useState<CreditCardCashFlowMode>('already_counted');
+
+  const [enteringBillCardId, setEnteringBillCardId] = useState<string | null>(null);
+  const [cardBillDraft, setCardBillDraft] = useState('');
+
+  const [partialCardId, setPartialCardId] = useState<string | null>(null);
+  const [partialPaidNow, setPartialPaidNow] = useState('');
+  const [partialKind, setPartialKind] = useState<'revolving' | 'emi'>('revolving');
+  const [partialRevApr, setPartialRevApr] = useState('36');
+  const [partialEmiMonths, setPartialEmiMonths] = useState('6');
+  const [partialEmiApr, setPartialEmiApr] = useState('16');
+  const [partialProcFee, setPartialProcFee] = useState('');
+  const [partialGstPct, setPartialGstPct] = useState(currency === 'INR' ? '18' : '0');
 
   const [showGoalForm, setShowGoalForm] = useState(false);
   const [goalTitle, setGoalTitle] = useState('');
@@ -196,6 +251,7 @@ export function FinancesPage() {
   const [edDebtRepaymentType, setEdDebtRepaymentType] = useState<DebtRepaymentType>('fixed_emi');
   const [edDebtScheduleType, setEdDebtScheduleType] = useState<DebtScheduleType>('monthly');
   const [edDebtCycleDays, setEdDebtCycleDays] = useState('30');
+  const [edDebtDateMode, setEdDebtDateMode] = useState<'last' | 'next'>('next');
   const [edDebtDueDate, setEdDebtDueDate] = useState('');
 
   const [editingBillId, setEditingBillId] = useState<string | null>(null);
@@ -203,7 +259,9 @@ export function FinancesPage() {
   const [edBillAmt, setEdBillAmt] = useState('');
   const [edBillFreq, setEdBillFreq] = useState<BillFrequency>('monthly');
   const [edBillValidityDays, setEdBillValidityDays] = useState('28');
+  const [edBillDateMode, setEdBillDateMode] = useState<'last' | 'next'>('next');
   const [edBillDueDate, setEdBillDueDate] = useState('');
+  const [edBillCardId, setEdBillCardId] = useState('');
   const [edBillEss, setEdBillEss] = useState(false);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
@@ -281,9 +339,12 @@ export function FinancesPage() {
       debtScheduleType === 'every_n_days'
         ? Math.max(1, Math.round(Number(debtCycleDays) || 30))
         : undefined;
-    const cleanDueDate = /^\d{4}-\d{2}-\d{2}$/.test(debtDueDate.trim())
-      ? debtDueDate.trim()
-      : undefined;
+    const cleanDueDate = resolveDueDateInput(
+      debtDueDate,
+      debtScheduleType === 'every_n_days' ? debtDateMode : 'next',
+      debtScheduleType,
+      cleanCycleDays ?? 30
+    );
 
     await updateFinance((prev) => ({
       ...prev,
@@ -316,6 +377,7 @@ export function FinancesPage() {
     setDebtRepaymentType('fixed_emi');
     setDebtScheduleType('monthly');
     setDebtCycleDays('30');
+    setDebtDateMode('last');
     setDebtDueDate('');
     setShowDebtMore(false);
     setShowDebtForm(false);
@@ -377,8 +439,8 @@ export function FinancesPage() {
         ? Math.max(1, Math.round(Number(billValidityDays) || 28))
         : undefined;
     const nextDueDate =
-      billFreq === 'prepaid' && /^\d{4}-\d{2}-\d{2}$/.test(billDueDate.trim())
-        ? billDueDate.trim()
+      billFreq === 'prepaid'
+        ? resolveDueDateInput(billDueDate, billDateMode, 'every_n_days', validityDays ?? 28)
         : undefined;
 
     await updateFinance((prev) => ({
@@ -392,6 +454,7 @@ export function FinancesPage() {
           frequency: billFreq,
           validityDays,
           nextDueDate,
+          paidViaCardId: billCardId || undefined,
           essential: billEssential,
           active: true,
           updatedAt: ts,
@@ -402,10 +465,166 @@ export function FinancesPage() {
     setBillAmount('');
     setBillFreq('monthly');
     setBillValidityDays('28');
+    setBillDateMode('last');
     setBillDueDate('');
+    setBillCardId('');
     setBillEssential(false);
     setShowBillForm(false);
     showToast(billFreq === 'prepaid' ? 'Prepaid recharge added.' : 'Recurring bill added.');
+  };
+
+  const handleAddCreditCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cardName.trim()) return;
+    const ts = nowIso();
+    const newCard: CreditCardItem = {
+      id: createId('cc'),
+      name: cardName.trim(),
+      statementDay: Math.min(31, Math.max(1, Math.round(Number(cardStmtDay) || 15))),
+      dueDay: Math.min(31, Math.max(1, Math.round(Number(cardDueDay) || 5))),
+      currentBillAmount: 0,
+      billPaid: true,
+      cashFlowMode: cardCfMode,
+      updatedAt: ts,
+    };
+    await updateFinance((prev) => ({
+      ...prev,
+      creditCards: [...(prev.creditCards ?? []), newCard],
+    }));
+    setCardName('');
+    setCardStmtDay('15');
+    setCardDueDay('5');
+    setCardCfMode('already_counted');
+    setShowCardForm(false);
+    showToast(`Credit card "${newCard.name}" added.`);
+  };
+
+  const handleUpdateCreditCard = async (id: string) => {
+    if (!edCardName.trim()) return;
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      creditCards: (prev.creditCards ?? []).map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: edCardName.trim(),
+              statementDay: Math.min(31, Math.max(1, Math.round(Number(edCardStmtDay) || 15))),
+              dueDay: Math.min(31, Math.max(1, Math.round(Number(edCardDueDay) || 5))),
+              cashFlowMode: edCardCfMode,
+              updatedAt: ts,
+            }
+          : c
+      ),
+    }));
+    setEditingCardId(null);
+    showToast('Credit card updated.');
+  };
+
+  const handleSaveCardBill = async (card: CreditCardItem) => {
+    const amount = parseAmount(cardBillDraft);
+    const todayIso = new Date().toISOString().slice(0, 10);
+    await updateFinance((prev) => ({
+      ...prev,
+      creditCards: (prev.creditCards ?? []).map((c) =>
+        c.id === card.id
+          ? {
+              ...c,
+              currentBillAmount: amount,
+              billPaid: amount === 0,
+              lastBillRecordedAt: todayIso,
+              updatedAt: nowIso(),
+            }
+          : c
+      ),
+    }));
+    setEnteringBillCardId(null);
+    setCardBillDraft('');
+    showToast(`${card.name} bill updated to ${fmt(amount)}.`);
+  };
+
+  const handleMarkCardPaidInFull = async (card: CreditCardItem) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    await updateFinance((prev) => ({
+      ...prev,
+      creditCards: (prev.creditCards ?? []).map((c) =>
+        c.id === card.id
+          ? { ...c, billPaid: true, lastPaidAt: todayIso, updatedAt: nowIso() }
+          : c
+      ),
+    }));
+    showToast(`${card.name} marked paid in full.`);
+  };
+
+  const handleApplyPartialCard = async (card: CreditCardItem) => {
+    const paidNow = parseAmount(partialPaidNow);
+    const remaining = Math.max(0, Number(card.currentBillAmount) - paidNow);
+    if (remaining <= 0) {
+      await handleMarkCardPaidInFull(card);
+      setPartialCardId(null);
+      return;
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const ts = nowIso();
+    let newDebt: FinanceDebt;
+
+    if (partialKind === 'revolving') {
+      const apr = Math.max(0, Number(partialRevApr) || 36);
+      newDebt = {
+        id: createId('debt'),
+        name: `${card.name} unpaid balance`,
+        balance: remaining,
+        monthlyPayment: 0,
+        interestRate: apr,
+        interestRateBasis: 'annual',
+        repaymentType: 'flexible_principal',
+        scheduleType: 'monthly',
+        updatedAt: ts,
+      };
+    } else {
+      const tenure = Math.max(1, Math.round(Number(partialEmiMonths) || 6));
+      const emiApr = Math.max(0, Number(partialEmiApr) || 0);
+      const procFee = parseAmount(partialProcFee);
+      const gst = Math.max(0, Number(partialGstPct) || 0);
+      const calc = computeCardEmiDetails({
+        principal: remaining,
+        tenureMonths: tenure,
+        annualRatePct: emiApr,
+        processingFee: procFee,
+        gstPct: gst,
+      });
+      newDebt = {
+        id: createId('debt'),
+        name: `${card.name} EMI (${tenure}mo)`,
+        balance: remaining,
+        monthlyPayment: calc.avgMonthlyEmi,
+        interestRate: calc.effectiveApr,
+        interestRateBasis: 'annual',
+        repaymentType: 'fixed_emi',
+        scheduleType: 'monthly',
+        updatedAt: ts,
+      };
+    }
+
+    await updateFinance((prev) => ({
+      ...prev,
+      noDebtsConfirmed: false,
+      debts: [...prev.debts, newDebt],
+      creditCards: (prev.creditCards ?? []).map((c) =>
+        c.id === card.id
+          ? { ...c, billPaid: true, lastPaidAt: todayIso, updatedAt: ts }
+          : c
+      ),
+    }));
+
+    setPartialCardId(null);
+    setPartialPaidNow('');
+    showToast(
+      partialKind === 'revolving'
+        ? `Moved ${fmt(remaining)} unpaid balance to Debt Triage.`
+        : `Added ${newDebt.name} (${fmt(newDebt.monthlyPayment)}/mo) to Debt Triage.`
+    );
   };
 
   const handleMarkRecharged = async (bill: RecurringBill) => {
@@ -507,9 +726,12 @@ export function FinancesPage() {
       edDebtScheduleType === 'every_n_days'
         ? Math.max(1, Math.round(Number(edDebtCycleDays) || 30))
         : undefined;
-    const cleanDueDate = /^\d{4}-\d{2}-\d{2}$/.test(edDebtDueDate.trim())
-      ? edDebtDueDate.trim()
-      : undefined;
+    const cleanDueDate = resolveDueDateInput(
+      edDebtDueDate,
+      edDebtScheduleType === 'every_n_days' ? edDebtDateMode : 'next',
+      edDebtScheduleType,
+      cleanCycleDays ?? 30
+    );
 
     await updateFinance((prev) => ({
       ...prev,
@@ -547,8 +769,8 @@ export function FinancesPage() {
         ? Math.max(1, Math.round(Number(edBillValidityDays) || 28))
         : undefined;
     const nextDueDate =
-      edBillFreq === 'prepaid' && /^\d{4}-\d{2}-\d{2}$/.test(edBillDueDate.trim())
-        ? edBillDueDate.trim()
+      edBillFreq === 'prepaid'
+        ? resolveDueDateInput(edBillDueDate, edBillDateMode, 'every_n_days', validityDays ?? 28)
         : undefined;
 
     await updateFinance((prev) => ({
@@ -562,6 +784,7 @@ export function FinancesPage() {
               frequency: edBillFreq,
               validityDays,
               nextDueDate,
+              paidViaCardId: edBillCardId || undefined,
               essential: edBillEss,
               updatedAt: ts,
             }
@@ -1066,9 +1289,15 @@ export function FinancesPage() {
                 updateFinance((prev) => ({ ...prev, monthlyWants: parseAmount(e.target.value) }))
               }
             />
-            {cf.includeTracked && cf.optionalBills > 0 && (
+            {cf.includeTracked && (cf.optionalBills > 0 || cf.trackedCardSpend > 0) && (
               <span className="text-xs text-muted">
-                + {fmt(cf.optionalBills)} subscriptions → <strong>Total Wants: {fmt(cf.wants)}</strong>
+                {[
+                  cf.optionalBills > 0 ? `+ ${fmt(cf.optionalBills)} subscriptions` : '',
+                  cf.trackedCardSpend > 0 ? `+ ${fmt(cf.trackedCardSpend)} credit cards` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}{' '}
+                → <strong>Total Wants: {fmt(cf.wants)}</strong>
               </span>
             )}
           </div>
@@ -1085,7 +1314,7 @@ export function FinancesPage() {
               }))
             }
           />
-          Auto-include active bills &amp; debt payments in Cash Flow
+          Auto-include active bills, credit cards &amp; debt payments in Cash Flow
         </label>
 
         <div className="stat-grid">
@@ -1244,25 +1473,79 @@ export function FinancesPage() {
               </select>
               {billFreq === 'prepaid' && (
                 <>
-                  <input
-                    type="number"
-                    min={1}
-                    max={730}
-                    className="input"
-                    aria-label="Validity in days"
-                    placeholder="Validity (days), e.g. 28"
-                    value={billValidityDays}
-                    onChange={(e) => setBillValidityDays(e.target.value)}
-                  />
-                  <input
-                    type="date"
-                    className="input"
-                    aria-label="Next recharge date"
-                    title="Next recharge date (optional)"
-                    value={billDueDate}
-                    onChange={(e) => setBillDueDate(e.target.value)}
-                  />
+                  <div className="field">
+                    <label className="field-label" htmlFor="bill-validity">
+                      Validity (days)
+                    </label>
+                    <input
+                      id="bill-validity"
+                      type="number"
+                      min={1}
+                      max={730}
+                      className="input"
+                      placeholder="e.g. 28"
+                      value={billValidityDays}
+                      onChange={(e) => setBillValidityDays(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <div className="row-between" style={{ gap: 6 }}>
+                      <label className="field-label" htmlFor="bill-due-date" style={{ margin: 0 }}>
+                        {billDateMode === 'last' ? 'Last recharged on' : 'Next due date'}
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '0 4px', fontSize: '0.72rem' }}
+                        onClick={() =>
+                          setBillDateMode(billDateMode === 'last' ? 'next' : 'last')
+                        }
+                      >
+                        {billDateMode === 'last' ? 'Switch to due date' : 'Enter last paid'}
+                      </button>
+                    </div>
+                    <input
+                      id="bill-due-date"
+                      type="date"
+                      className="input"
+                      value={billDueDate}
+                      onChange={(e) => setBillDueDate(e.target.value)}
+                    />
+                    {billDateMode === 'last' &&
+                      /^\d{4}-\d{2}-\d{2}$/.test(billDueDate.trim()) && (
+                        <span className="text-xs text-muted">
+                          → Next due:{' '}
+                          <strong>
+                            {advanceDueDate(
+                              billDueDate,
+                              'every_n_days',
+                              Math.max(1, Math.round(Number(billValidityDays) || 28))
+                            )}
+                          </strong>
+                        </span>
+                      )}
+                  </div>
                 </>
+              )}
+              {(fin.creditCards ?? []).length > 0 && (
+                <div className="field">
+                  <label className="field-label" htmlFor="bill-paid-via">
+                    Paid via
+                  </label>
+                  <select
+                    id="bill-paid-via"
+                    className="select"
+                    value={billCardId}
+                    onChange={(e) => setBillCardId(e.target.value)}
+                  >
+                    <option value="">Bank / UPI / Cash</option>
+                    {(fin.creditCards ?? []).map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
             </div>
             {billFreq === 'prepaid' && (
@@ -1358,24 +1641,75 @@ export function FinancesPage() {
                     </select>
                     {edBillFreq === 'prepaid' && (
                       <>
-                        <input
-                          type="number"
-                          min={1}
-                          max={730}
-                          className="input"
-                          aria-label="Edit validity in days"
-                          placeholder="Validity (days), e.g. 28"
-                          value={edBillValidityDays}
-                          onChange={(e) => setEdBillValidityDays(e.target.value)}
-                        />
-                        <input
-                          type="date"
-                          className="input"
-                          aria-label="Edit next recharge date"
-                          value={edBillDueDate}
-                          onChange={(e) => setEdBillDueDate(e.target.value)}
-                        />
+                        <div className="field">
+                          <label className="field-label">Validity (days)</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={730}
+                            className="input"
+                            aria-label="Edit validity in days"
+                            placeholder="e.g. 28"
+                            value={edBillValidityDays}
+                            onChange={(e) => setEdBillValidityDays(e.target.value)}
+                          />
+                        </div>
+                        <div className="field">
+                          <div className="row-between" style={{ gap: 6 }}>
+                            <label className="field-label" style={{ margin: 0 }}>
+                              {edBillDateMode === 'last' ? 'Last recharged on' : 'Next due date'}
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ padding: '0 4px', fontSize: '0.72rem' }}
+                              onClick={() =>
+                                setEdBillDateMode(edBillDateMode === 'last' ? 'next' : 'last')
+                              }
+                            >
+                              {edBillDateMode === 'last' ? 'Switch to due date' : 'Enter last paid'}
+                            </button>
+                          </div>
+                          <input
+                            type="date"
+                            className="input"
+                            aria-label="Edit recharge date"
+                            value={edBillDueDate}
+                            onChange={(e) => setEdBillDueDate(e.target.value)}
+                          />
+                          {edBillDateMode === 'last' &&
+                            /^\d{4}-\d{2}-\d{2}$/.test(edBillDueDate.trim()) && (
+                              <span className="text-xs text-muted">
+                                → Next due:{' '}
+                                <strong>
+                                  {advanceDueDate(
+                                    edBillDueDate,
+                                    'every_n_days',
+                                    Math.max(1, Math.round(Number(edBillValidityDays) || 28))
+                                  )}
+                                </strong>
+                              </span>
+                            )}
+                        </div>
                       </>
+                    )}
+                    {(fin.creditCards ?? []).length > 0 && (
+                      <div className="field">
+                        <label className="field-label">Paid via</label>
+                        <select
+                          aria-label="Edit paid via"
+                          className="select"
+                          value={edBillCardId}
+                          onChange={(e) => setEdBillCardId(e.target.value)}
+                        >
+                          <option value="">Bank / UPI / Cash</option>
+                          {(fin.creditCards ?? []).map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     )}
                   </div>
                   {edBillFreq === 'prepaid' && (
@@ -1474,6 +1808,12 @@ export function FinancesPage() {
                     {isPrepaid && (
                       <span className="text-xs text-muted"> (≈{fmt(monthlyEq)}/mo)</span>
                     )}
+                    {b.paidViaCardId && (() => {
+                      const linked = (fin.creditCards ?? []).find((c) => c.id === b.paidViaCardId);
+                      return linked ? (
+                        <span className="text-xs text-muted"> · via {linked.name}</span>
+                      ) : null;
+                    })()}
                   </span>
                   {isPrepaid && b.active && (
                     <button
@@ -1513,7 +1853,9 @@ export function FinancesPage() {
                       setEdBillAmt(String(b.amount));
                       setEdBillFreq(b.frequency);
                       setEdBillValidityDays(String(b.validityDays ?? 28));
+                      setEdBillDateMode('next');
                       setEdBillDueDate(b.nextDueDate ?? '');
+                      setEdBillCardId(b.paidViaCardId ?? '');
                       setEdBillEss(b.essential);
                     }}
                   >
@@ -1534,6 +1876,470 @@ export function FinancesPage() {
                     <Trash2 size={13} />
                   </button>
                 </div>
+              </div>
+            );
+          })
+        )}
+      </section>
+
+      {/* Credit Cards (Optional — Way A & Way B with linked bill subtraction + Card EMI calc) */}
+      <section className="card stack-md">
+        <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <div className="stack-sm" style={{ gap: 2 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <span className="section-label">
+                <CreditCard size={13} /> Credit Cards
+              </span>
+              <PillarBadge pillar="Abled" />
+            </div>
+            <p className="text-xs text-muted">
+              Track statement &amp; due dates once a month — zero daily swipe logging.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setShowCardForm(!showCardForm)}
+          >
+            <Plus size={14} /> Add credit card
+          </button>
+        </div>
+
+        {showCardForm && (
+          <form className="card-quiet stack-sm" onSubmit={handleAddCreditCard}>
+            <div className="stat-grid">
+              <div className="field">
+                <label className="field-label" htmlFor="cc-name">Card name</label>
+                <input
+                  id="cc-name"
+                  className="input"
+                  placeholder="e.g. HDFC Millennia, SBI Card"
+                  value={cardName}
+                  onChange={(e) => setCardName(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="cc-stmt">Bill / Statement day (1–31)</label>
+                <input
+                  id="cc-stmt"
+                  type="number"
+                  min={1}
+                  max={31}
+                  className="input"
+                  value={cardStmtDay}
+                  onChange={(e) => setCardStmtDay(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="cc-due">Payment due day (1–31)</label>
+                <input
+                  id="cc-due"
+                  type="number"
+                  min={1}
+                  max={31}
+                  className="input"
+                  value={cardDueDay}
+                  onChange={(e) => setCardDueDay(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="cc-mode">How to count in Cash Flow</label>
+                <select
+                  id="cc-mode"
+                  className="select"
+                  value={cardCfMode}
+                  onChange={(e) => setCardCfMode(e.target.value as CreditCardCashFlowMode)}
+                >
+                  <option value="already_counted">Already counted in Needs/Wants (Way A)</option>
+                  <option value="include_in_cashflow">Count bill in Cash Flow minus linked bills (Way B)</option>
+                </select>
+              </div>
+            </div>
+            <div className="row">
+              <button type="submit" className="btn btn-primary btn-sm">Save</button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowCardForm(false)}
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        )}
+
+        {(fin.creditCards ?? []).length === 0 ? (
+          <p className="text-sm text-muted">
+            No credit cards added. Skip this completely if you don&apos;t use one.
+          </p>
+        ) : (
+          (fin.creditCards ?? []).map((c) => {
+            if (editingCardId === c.id) {
+              return (
+                <div key={c.id} className="card-quiet stack-sm">
+                  <div className="stat-grid">
+                    <div className="field">
+                      <label className="field-label">Card name</label>
+                      <input
+                        className="input"
+                        value={edCardName}
+                        onChange={(e) => setEdCardName(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label">Statement day (1–31)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        className="input"
+                        value={edCardStmtDay}
+                        onChange={(e) => setEdCardStmtDay(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label">Due day (1–31)</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={31}
+                        className="input"
+                        value={edCardDueDay}
+                        onChange={(e) => setEdCardDueDay(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label">How to count in Cash Flow</label>
+                      <select
+                        className="select"
+                        value={edCardCfMode}
+                        onChange={(e) => setEdCardCfMode(e.target.value as CreditCardCashFlowMode)}
+                      >
+                        <option value="already_counted">Already counted in Needs/Wants (Way A)</option>
+                        <option value="include_in_cashflow">Count bill in Cash Flow minus linked bills (Way B)</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleUpdateCreditCard(c.id)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingCardId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            const dates = getCreditCardNextDates(c);
+            const impact = computeCreditCardCashFlowImpact(c, fin.bills);
+            const partialRem = Math.max(0, c.currentBillAmount - parseAmount(partialPaidNow));
+            const emiPreview = computeCardEmiDetails({
+              principal: partialRem,
+              tenureMonths: Math.max(1, Math.round(Number(partialEmiMonths) || 6)),
+              annualRatePct: Math.max(0, Number(partialEmiApr) || 0),
+              processingFee: parseAmount(partialProcFee),
+              gstPct: Math.max(0, Number(partialGstPct) || 0),
+            });
+
+            return (
+              <div
+                key={c.id}
+                className="stack-sm"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                }}
+              >
+                <div className="row-between" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <div className="stack-sm" style={{ gap: 4 }}>
+                    <div className="row-wrap" style={{ gap: 6 }}>
+                      <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{c.name}</span>
+                      {c.billPaid && c.currentBillAmount > 0 && (
+                        <span className="pill active" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          Paid ✓
+                        </span>
+                      )}
+                      {!c.billPaid && (
+                        <span
+                          className={`pill ${dates.daysUntilDue <= 3 ? 'pill-warm' : ''}`}
+                          style={{ fontSize: '0.7rem', padding: '2px 8px' }}
+                        >
+                          {dates.daysUntilDue === 0
+                            ? 'Due today'
+                            : `Due in ${dates.daysUntilDue}d (${dates.nextDueDate})`}
+                        </span>
+                      )}
+                      {dates.isStatementDayToday && (
+                        <span className="pill pill-warm" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                          Statement day today
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-muted">
+                      Statement: {ordinalDay(c.statementDay)} · Due: {ordinalDay(c.dueDay)} ·{' '}
+                      {c.cashFlowMode === 'include_in_cashflow' ? 'Way B (in Cash Flow)' : 'Way A (already counted)'}
+                    </div>
+                    {c.cashFlowMode === 'include_in_cashflow' && impact.statementAmount > 0 && (
+                      <div className="text-xs text-muted">
+                        {impact.linkedBillsMonthly > 0
+                          ? `Bill ${fmt(impact.statementAmount)} − ${fmt(impact.linkedBillsMonthly)} linked bills → ${fmt(impact.netCashFlowAmount)} in Cash Flow`
+                          : `${fmt(impact.netCashFlowAmount)} counted in Cash Flow`}
+                      </div>
+                    )}
+                    {c.cashFlowMode === 'already_counted' &&
+                      impact.statementAmount > 0 &&
+                      cf.totalOut > 0 &&
+                      impact.statementAmount > cf.totalOut && (
+                        <div className="text-xs" style={{ color: 'var(--accent-warm)' }}>
+                          Heads up: this bill is higher than your monthly Needs + Wants estimate.
+                        </div>
+                      )}
+                  </div>
+                  <div className="row">
+                    <span style={{ fontWeight: 600 }}>
+                      {c.currentBillAmount > 0 ? fmt(c.currentBillAmount) : '—'}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      aria-label={`Edit ${c.name}`}
+                      onClick={() => {
+                        setEditingCardId(c.id);
+                        setEdCardName(c.name);
+                        setEdCardStmtDay(String(c.statementDay));
+                        setEdCardDueDay(String(c.dueDay));
+                        setEdCardCfMode(c.cashFlowMode);
+                      }}
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 28, height: 28 }}
+                      aria-label={`Delete ${c.name}`}
+                      onClick={() =>
+                        updateFinance((prev) => ({
+                          ...prev,
+                          creditCards: (prev.creditCards ?? []).filter((item) => item.id !== c.id),
+                          bills: prev.bills.map((b) =>
+                            b.paidViaCardId === c.id ? { ...b, paidViaCardId: undefined } : b
+                          ),
+                        }))
+                      }
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="row-wrap" style={{ gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                    onClick={() => {
+                      setEnteringBillCardId(enteringBillCardId === c.id ? null : c.id);
+                      setCardBillDraft(c.currentBillAmount > 0 ? String(c.currentBillAmount) : '');
+                      setPartialCardId(null);
+                    }}
+                  >
+                    Enter Bill
+                  </button>
+                  {c.currentBillAmount > 0 && !c.billPaid && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                        onClick={() => handleMarkCardPaidInFull(c)}
+                      >
+                        <CheckCircle2 size={13} /> Paid in Full
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          setPartialCardId(partialCardId === c.id ? null : c.id);
+                          setPartialPaidNow('');
+                          setPartialKind('revolving');
+                          setPartialGstPct(currency === 'INR' ? '18' : '0');
+                          setEnteringBillCardId(null);
+                        }}
+                      >
+                        Paid Partial
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                {enteringBillCardId === c.id && (
+                  <div className="row-wrap" style={{ gap: 6 }}>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      className="input"
+                      style={{ width: 190, padding: '6px 10px', fontSize: '0.84rem' }}
+                      placeholder={`Statement total (${sym})`}
+                      value={cardBillDraft}
+                      onChange={(e) => setCardBillDraft(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleSaveCardBill(c)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => {
+                        setEnteringBillCardId(null);
+                        setCardBillDraft('');
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                {partialCardId === c.id && (
+                  <div className="card-quiet stack-sm">
+                    <div className="stat-grid">
+                      <div className="field">
+                        <label className="field-label">Amount paid now ({sym})</label>
+                        <input
+                          type="number"
+                          min={0}
+                          step="any"
+                          className="input"
+                          placeholder="0"
+                          value={partialPaidNow}
+                          onChange={(e) => setPartialPaidNow(e.target.value)}
+                        />
+                      </div>
+                      <div className="field">
+                        <label className="field-label">Unpaid leftover ({fmt(partialRem)})</label>
+                        <select
+                          className="select"
+                          value={partialKind}
+                          onChange={(e) =>
+                            setPartialKind(e.target.value as 'revolving' | 'emi')
+                          }
+                        >
+                          <option value="revolving">Left unpaid on card (Revolving)</option>
+                          <option value="emi">Converted to Fixed Card EMI</option>
+                        </select>
+                      </div>
+                      {partialKind === 'revolving' ? (
+                        <div className="field">
+                          <label className="field-label">Annual interest % APR</label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.1"
+                            className="input"
+                            value={partialRevApr}
+                            onChange={(e) => setPartialRevApr(e.target.value)}
+                          />
+                        </div>
+                      ) : (
+                        <>
+                          <div className="field">
+                            <label className="field-label">Tenure (months)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={60}
+                              className="input"
+                              value={partialEmiMonths}
+                              onChange={(e) => setPartialEmiMonths(e.target.value)}
+                            />
+                          </div>
+                          <div className="field">
+                            <label className="field-label">EMI interest % APR</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.1"
+                              className="input"
+                              value={partialEmiApr}
+                              onChange={(e) => setPartialEmiApr(e.target.value)}
+                            />
+                          </div>
+                          <div className="field">
+                            <label className="field-label">Processing fee ({sym}, opt.)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="any"
+                              className="input"
+                              placeholder="0"
+                              value={partialProcFee}
+                              onChange={(e) => setPartialProcFee(e.target.value)}
+                            />
+                          </div>
+                          <div className="field">
+                            <label className="field-label">GST %</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.1"
+                              className="input"
+                              value={partialGstPct}
+                              onChange={(e) => setPartialGstPct(e.target.value)}
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+                    {partialKind === 'emi' && partialRem > 0 && (
+                      <p className="text-xs text-muted" style={{ margin: 0 }}>
+                        Monthly EMI (incl. GST): <strong>{fmt(emiPreview.avgMonthlyEmi)}/mo</strong>
+                        {emiPreview.feeWithGst > 0
+                          ? ` · Fee + GST: ${fmt(emiPreview.feeWithGst)}`
+                          : ''}{' '}
+                        · True effective APR: <strong>{emiPreview.effectiveApr}%</strong>
+                      </p>
+                    )}
+                    <div className="row-wrap">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleApplyPartialCard(c)}
+                      >
+                        {partialKind === 'revolving'
+                          ? `Move ${fmt(partialRem)} to Debt Triage`
+                          : 'Add EMI to Debt Triage'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setPartialCardId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })
@@ -1711,14 +2517,48 @@ export function FinancesPage() {
                     <option value="monthly">% per month</option>
                     <option value="daily">% per day</option>
                   </select>
-                  <input
-                    type="date"
-                    className="input"
-                    aria-label="Next due date"
-                    title="Next due date (optional)"
-                    value={debtDueDate}
-                    onChange={(e) => setDebtDueDate(e.target.value)}
-                  />
+                  <div className="field">
+                    <div className="row-between" style={{ gap: 6 }}>
+                      <label className="field-label" style={{ margin: 0 }}>
+                        {debtScheduleType === 'every_n_days' && debtDateMode === 'last'
+                          ? 'Last interest paid on'
+                          : 'Next due date (opt.)'}
+                      </label>
+                      {debtScheduleType === 'every_n_days' && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '0 4px', fontSize: '0.72rem' }}
+                          onClick={() =>
+                            setDebtDateMode(debtDateMode === 'last' ? 'next' : 'last')
+                          }
+                        >
+                          {debtDateMode === 'last' ? 'Switch to due date' : 'Enter last paid'}
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="date"
+                      className="input"
+                      aria-label="Debt due date"
+                      value={debtDueDate}
+                      onChange={(e) => setDebtDueDate(e.target.value)}
+                    />
+                    {debtScheduleType === 'every_n_days' &&
+                      debtDateMode === 'last' &&
+                      /^\d{4}-\d{2}-\d{2}$/.test(debtDueDate.trim()) && (
+                        <span className="text-xs text-muted">
+                          → Next due:{' '}
+                          <strong>
+                            {advanceDueDate(
+                              debtDueDate,
+                              'every_n_days',
+                              Math.max(1, Math.round(Number(debtCycleDays) || 30))
+                            )}
+                          </strong>
+                        </span>
+                      )}
+                  </div>
                 </div>
               )}
 
@@ -1888,14 +2728,48 @@ export function FinancesPage() {
                         <option value="monthly">% per month</option>
                         <option value="daily">% per day</option>
                       </select>
-                      <input
-                        type="date"
-                        className="input"
-                        aria-label="Next due date"
-                        title="Next due date (optional)"
-                        value={edDebtDueDate}
-                        onChange={(e) => setEdDebtDueDate(e.target.value)}
-                      />
+                      <div className="field">
+                        <div className="row-between" style={{ gap: 6 }}>
+                          <label className="field-label" style={{ margin: 0 }}>
+                            {edDebtScheduleType === 'every_n_days' && edDebtDateMode === 'last'
+                              ? 'Last interest paid on'
+                              : 'Next due date (opt.)'}
+                          </label>
+                          {edDebtScheduleType === 'every_n_days' && (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{ padding: '0 4px', fontSize: '0.72rem' }}
+                              onClick={() =>
+                                setEdDebtDateMode(edDebtDateMode === 'last' ? 'next' : 'last')
+                              }
+                            >
+                              {edDebtDateMode === 'last' ? 'Switch to due date' : 'Enter last paid'}
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="date"
+                          className="input"
+                          aria-label="Edit debt due date"
+                          value={edDebtDueDate}
+                          onChange={(e) => setEdDebtDueDate(e.target.value)}
+                        />
+                        {edDebtScheduleType === 'every_n_days' &&
+                          edDebtDateMode === 'last' &&
+                          /^\d{4}-\d{2}-\d{2}$/.test(edDebtDueDate.trim()) && (
+                            <span className="text-xs text-muted">
+                              → Next due:{' '}
+                              <strong>
+                                {advanceDueDate(
+                                  edDebtDueDate,
+                                  'every_n_days',
+                                  Math.max(1, Math.round(Number(edDebtCycleDays) || 30))
+                                )}
+                              </strong>
+                            </span>
+                          )}
+                      </div>
                     </div>
                   )}
                   {edDebtRate.trim() && (
@@ -2021,6 +2895,7 @@ export function FinancesPage() {
                         setEdDebtRepaymentType(d.repaymentType ?? 'fixed_emi');
                         setEdDebtScheduleType(d.scheduleType ?? 'monthly');
                         setEdDebtCycleDays(String(d.cycleDays ?? 30));
+                        setEdDebtDateMode('next');
                         setEdDebtDueDate(d.nextDueDate ?? '');
                         setEdShowDebtMore(
                           d.repaymentType === 'flexible_principal' ||

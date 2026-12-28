@@ -318,6 +318,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     data,
     data.settings.notifications,
     data.finance.bills,
+    data.finance.creditCards,
     data.finance.debts,
     data.goals,
   ]);
@@ -557,6 +558,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       accounts: data.finance.accounts.filter((a) => !a.id.startsWith('sample_')),
       debts: data.finance.debts.filter((d) => !d.id.startsWith('sample_')),
       bills: data.finance.bills.filter((b) => !b.id.startsWith('sample_')),
+      creditCards: data.finance.creditCards.filter((c) => !c.id.startsWith('sample_')),
       snapshots: data.finance.snapshots.filter((s) => !s.id.startsWith('sample_')),
       decisions: data.finance.decisions.filter((d) => !d.id.startsWith('sample_')),
       updatedAt: nowIso(),

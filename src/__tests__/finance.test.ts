@@ -3,8 +3,10 @@ import {
   advanceDueDate,
   computeAssetAllocation,
   computeBillMonthlyAmount,
+  computeCardEmiDetails,
   computeCashFlow,
   computeCoreVsSatellite,
+  computeCreditCardCashFlowImpact,
   computeDebtCycleInfo,
   computeEmergencyFund,
   computeFinanceStage,
@@ -12,6 +14,7 @@ import {
   computeMonthlyBills,
   computeNetWorth,
   daysUntilDate,
+  getCreditCardNextDates,
   getEffectiveAnnualRate,
   orderDebtsForPayoff,
 } from '../services/financeStats';
@@ -557,5 +560,103 @@ describe('finance 3-stage x 3-pillar strategist engine', () => {
     expect(manualOnly.needs).toBe(20000);
     expect(manualOnly.wants).toBe(5000);
     expect(manualOnly.leftover).toBe(35000);
+  });
+
+  it('computes credit card dates, Way A vs Way B cash flow with linked bills, and steady paid state', () => {
+    const unpaid = getCreditCardNextDates(
+      { statementDay: 15, dueDay: 5, billPaid: false },
+      new Date(2026, 11, 20)
+    );
+    expect(unpaid.nextStatementDate).toBe('2027-01-15');
+    expect(unpaid.nextDueDate).toBe('2027-01-05');
+    expect(unpaid.isStatementDayToday).toBe(false);
+
+    const onStmtDay = getCreditCardNextDates(
+      { statementDay: 15, dueDay: 5, billPaid: false },
+      new Date(2026, 11, 15)
+    );
+    expect(onStmtDay.isStatementDayToday).toBe(true);
+
+    const paid = getCreditCardNextDates(
+      { statementDay: 15, dueDay: 5, billPaid: true },
+      new Date(2027, 0, 3)
+    );
+    expect(paid.nextDueDate).toBe('2027-02-05');
+
+    const bills = [
+      {
+        id: 'b_net',
+        name: 'Netflix',
+        amount: 499,
+        frequency: 'monthly' as const,
+        paidViaCardId: 'cc_1',
+        essential: false,
+        active: true,
+        updatedAt: '',
+      },
+      {
+        id: 'b_wifi',
+        name: 'Wi-Fi',
+        amount: 1000,
+        frequency: 'monthly' as const,
+        paidViaCardId: 'cc_1',
+        essential: true,
+        active: true,
+        updatedAt: '',
+      },
+    ];
+
+    const cardWayA = {
+      id: 'cc_a',
+      name: 'Card A',
+      statementDay: 15,
+      dueDay: 5,
+      currentBillAmount: 10000,
+      billPaid: false,
+      cashFlowMode: 'already_counted' as const,
+      updatedAt: '',
+    };
+    expect(computeCreditCardCashFlowImpact(cardWayA, bills).netCashFlowAmount).toBe(0);
+
+    const cardWayB = {
+      id: 'cc_1',
+      name: 'HDFC',
+      statementDay: 15,
+      dueDay: 5,
+      currentBillAmount: 10499,
+      billPaid: true, // Even after paying in full, Way B keeps latest bill in Cash Flow!
+      cashFlowMode: 'include_in_cashflow' as const,
+      updatedAt: '',
+    };
+    const impact = computeCreditCardCashFlowImpact(cardWayB, bills);
+    expect(impact.linkedBillsMonthly).toBe(1499);
+    expect(impact.netCashFlowAmount).toBe(9000);
+
+    const cf = computeCashFlow(
+      makeFinance({
+        monthlyIncome: 50000,
+        monthlyNeeds: 15000,
+        monthlyWants: 0,
+        bills,
+        creditCards: [cardWayA, cardWayB],
+      })
+    );
+    expect(cf.trackedCardSpend).toBe(9000);
+    expect(cf.totalOut).toBe(15000 + 1000 + 499 + 9000);
+    expect(cf.leftover).toBe(50000 - 25499);
+  });
+
+  it('calculates fixed Credit Card EMI with processing fee, GST, and true effective APR', () => {
+    const emi = computeCardEmiDetails({
+      principal: 15000,
+      tenureMonths: 6,
+      annualRatePct: 16,
+      processingFee: 299,
+      gstPct: 18,
+    });
+    expect(emi.feeWithGst).toBe(Math.round(299 * 1.18)); // 353
+    expect(emi.avgMonthlyEmi).toBeGreaterThan(emi.baseEmi);
+    expect(emi.totalExtraCost).toBeGreaterThan(emi.totalBaseInterest);
+    expect(emi.effectiveApr).toBeGreaterThan(20); // Fee + GST pushes true APR well above 16%!
   });
 });

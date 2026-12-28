@@ -255,6 +255,7 @@ export function buildSampleFinanceData(): FinanceData {
       },
     ],
     debts: [],
+    creditCards: [],
     bills: [
       {
         id: 'sample_bill_1',

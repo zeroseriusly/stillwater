@@ -13,12 +13,19 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
-import type { ActionStep, EntryKind, FinanceDebt, RecurringBill } from '../types/models';
+import type {
+  ActionStep,
+  CreditCardItem,
+  EntryKind,
+  FinanceDebt,
+  RecurringBill,
+} from '../types/models';
 import { buildResumePrompt } from '../services/contextBuilder';
 import {
   advanceDueDate,
   computeDebtCycleInfo,
   daysUntilDate,
+  getCreditCardNextDates,
 } from '../services/financeStats';
 import { formatMoney } from '../utils/currency';
 import { formatFriendlyDate, formatRelativeDays, nowIso } from '../utils/idAndDate';
@@ -175,6 +182,22 @@ export function TodayPage() {
           dueDelta: number;
           isFlexible: boolean;
         }
+      | {
+          key: string;
+          kind: 'card_statement';
+          card: CreditCardItem;
+          title: string;
+          amount: number;
+          dueDelta: number;
+        }
+      | {
+          key: string;
+          kind: 'card_due';
+          card: CreditCardItem;
+          title: string;
+          amount: number;
+          dueDelta: number;
+        }
     > = [];
 
     for (const bill of data.finance.bills) {
@@ -212,9 +235,45 @@ export function TodayPage() {
       }
     }
 
+    for (const card of data.finance.creditCards ?? []) {
+      const dates = getCreditCardNextDates(card);
+      if (dates.isStatementDayToday) {
+        items.push({
+          key: `card_stmt_${card.id}`,
+          kind: 'card_statement',
+          card,
+          title: `${card.name} statement out`,
+          amount: 0,
+          dueDelta: 0,
+        });
+      } else if (!card.billPaid && dates.daysUntilDue <= 3) {
+        items.push({
+          key: `card_due_${card.id}`,
+          kind: 'card_due',
+          card,
+          title: `${card.name} bill`,
+          amount: card.currentBillAmount,
+          dueDelta: dates.daysUntilDue,
+        });
+      }
+    }
+
     items.sort((a, b) => a.dueDelta - b.dueDelta);
     return items;
-  }, [data.finance.bills, data.finance.debts]);
+  }, [data.finance.bills, data.finance.creditCards, data.finance.debts]);
+
+  const handleQuickMarkCardPaid = async (card: CreditCardItem) => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    await updateFinance((prev) => ({
+      ...prev,
+      creditCards: prev.creditCards.map((item) =>
+        item.id === card.id
+          ? { ...item, billPaid: true, lastPaidAt: todayIso, updatedAt: nowIso() }
+          : item
+      ),
+    }));
+    showToast(`${card.name} marked paid in full.`);
+  };
 
   const handleQuickMarkRecharged = async (bill: RecurringBill) => {
     const days = Math.max(1, Math.round(Number(bill.validityDays) || 28));
@@ -410,18 +469,28 @@ export function TodayPage() {
                   type="button"
                   className="btn btn-secondary btn-sm"
                   style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                  onClick={() =>
-                    item.kind === 'bill'
-                      ? handleQuickMarkRecharged(item.bill)
-                      : handleQuickMarkDebtPaid(item.debt)
-                  }
+                  onClick={() => {
+                    if (item.kind === 'bill') {
+                      handleQuickMarkRecharged(item.bill);
+                    } else if (item.kind === 'debt') {
+                      handleQuickMarkDebtPaid(item.debt);
+                    } else if (item.kind === 'card_due' && item.amount > 0) {
+                      handleQuickMarkCardPaid(item.card);
+                    } else {
+                      setActiveTab('finances');
+                    }
+                  }}
                 >
                   <CheckCircle2 size={13} />
                   {item.kind === 'bill'
                     ? 'Recharged'
-                    : item.isFlexible
-                      ? 'Mark Interest Paid'
-                      : 'Mark Paid'}
+                    : item.kind === 'debt'
+                      ? item.isFlexible
+                        ? 'Mark Interest Paid'
+                        : 'Mark Paid'
+                      : item.kind === 'card_due' && item.amount > 0
+                        ? 'Paid in Full'
+                        : 'Enter bill'}
                 </button>
               </div>
             );

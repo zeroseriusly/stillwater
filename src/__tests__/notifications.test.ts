@@ -175,4 +175,54 @@ describe('buildReminderPlan', () => {
     expect(plan[0].body).toBe('Read 5 pages (Calm Mornings)');
     expect(plan.every((r) => r.triggerAtMillis > afterNine.getTime())).toBe(true);
   });
+
+  it('schedules credit card statement and 3d/1d/day-of due reminders, skipping due reminders when paid', () => {
+    const dec28 = new Date(2026, 11, 28, 8, 0, 0, 0);
+    const unpaidData = makeData({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        notifications: {
+          enabled: true,
+          paymentReminders: true,
+          dailyTaskNudge: false,
+          reminderTime: '09:00',
+        },
+      },
+      finance: {
+        ...DEFAULT_FINANCE_DATA,
+        protection: { ...DEFAULT_FINANCE_DATA.protection },
+        currency: 'INR',
+        creditCards: [
+          {
+            id: 'cc_1',
+            name: 'HDFC Card',
+            statementDay: 5,
+            dueDay: 1,
+            currentBillAmount: 12000,
+            billPaid: false,
+            cashFlowMode: 'already_counted',
+            updatedAt: '',
+          },
+        ],
+      },
+    });
+
+    const unpaidPlan = buildReminderPlan(unpaidData, dec28);
+    expect(unpaidPlan.map((r) => r.title)).toEqual([
+      'Stillwater · HDFC Card bill due in 3 days',
+      'Stillwater · HDFC Card bill due tomorrow',
+      'Stillwater · HDFC Card bill due today',
+      'Stillwater · HDFC Card statement out',
+    ]);
+
+    const paidData = {
+      ...unpaidData,
+      finance: {
+        ...unpaidData.finance,
+        creditCards: [{ ...unpaidData.finance.creditCards[0], billPaid: true }],
+      },
+    };
+    const paidPlan = buildReminderPlan(paidData, dec28);
+    expect(paidPlan.map((r) => r.title)).toEqual(['Stillwater · HDFC Card statement out']);
+  });
 });
