@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Check,
+  Edit3,
   History,
   MessageCircle,
   Plus,
@@ -9,23 +10,240 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
-import type { Goal, GoalStatus, LifeArea, Principle, PrincipleStatus } from '../types/models';
+import type {
+  ActionStep,
+  Goal,
+  GoalStatus,
+  LifeArea,
+  Principle,
+  PrincipleStatus,
+} from '../types/models';
 import { formatShortDate } from '../utils/idAndDate';
+import { MAX_STEP_DEPTH } from '../utils/stepTree';
 
 const AREA_COLORS = ['#4F6D5A', '#5B6B7C', '#A1685E', '#736582', '#B67B43', '#6C7055', '#4D7378'];
+
+function StepTreeNode({
+  goalId,
+  step,
+  depth,
+  onToggle,
+  onEdit,
+  onAddSubtask,
+  onDelete,
+}: {
+  goalId: string;
+  step: ActionStep;
+  depth: number;
+  onToggle: (goalId: string, stepId: string) => void;
+  onEdit: (goalId: string, stepId: string, newText: string) => void;
+  onAddSubtask: (goalId: string, text: string, parentStepId: string) => Promise<boolean>;
+  onDelete: (goalId: string, stepId: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [editDraft, setEditDraft] = useState(step.text);
+  const [addingChild, setAddingChild] = useState(false);
+  const [childDraft, setChildDraft] = useState('');
+
+  const canHaveSubtasks = depth < MAX_STEP_DEPTH;
+
+  const submitEdit = () => {
+    if (editDraft.trim()) {
+      onEdit(goalId, step.id, editDraft.trim());
+    }
+    setEditing(false);
+  };
+
+  const submitChild = async () => {
+    if (!childDraft.trim()) return;
+    const ok = await onAddSubtask(goalId, childDraft.trim(), step.id);
+    if (ok) {
+      setChildDraft('');
+      setAddingChild(false);
+    }
+  };
+
+  return (
+    <div className="stack-sm" style={{ gap: 2 }}>
+      <div className="step-row" style={{ alignItems: 'center' }}>
+        <button
+          type="button"
+          className={`step-check ${step.done ? 'done' : ''}`}
+          style={{ marginTop: 0 }}
+          onClick={() => onToggle(goalId, step.id)}
+          aria-label={`Toggle "${step.text}"`}
+        >
+          {step.done && <Check size={12} strokeWidth={3} />}
+        </button>
+
+        {editing ? (
+          <div className="row" style={{ flex: 1, gap: 6, flexWrap: 'wrap' }}>
+            <input
+              className="input"
+              style={{ flex: 1, minWidth: 140, padding: '4px 8px', fontSize: '0.86rem' }}
+              value={editDraft}
+              onChange={(e) => setEditDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  submitEdit();
+                } else if (e.key === 'Escape') {
+                  setEditing(false);
+                  setEditDraft(step.text);
+                }
+              }}
+              autoFocus
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={submitEdit}>
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setEditing(false);
+                setEditDraft(step.text);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <>
+            <span className={`step-text ${step.done ? 'done' : ''}`}>{step.text}</span>
+            <div className="row" style={{ gap: 1, flexShrink: 0 }}>
+              {canHaveSubtasks && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 24, height: 24 }}
+                  title={`Add level ${depth + 1} subtask`}
+                  aria-label={`Add subtask under "${step.text}"`}
+                  onClick={() => setAddingChild(!addingChild)}
+                >
+                  <Plus size={12} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 24, height: 24 }}
+                title="Edit task"
+                aria-label={`Edit "${step.text}"`}
+                onClick={() => {
+                  setEditDraft(step.text);
+                  setEditing(true);
+                }}
+              >
+                <Edit3 size={11} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 24, height: 24 }}
+                title="Remove task"
+                aria-label={`Remove "${step.text}"`}
+                onClick={() => onDelete(goalId, step.id)}
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Add subtask inline row */}
+      {addingChild && canHaveSubtasks && (
+        <div
+          className="row"
+          style={{
+            marginLeft: 16,
+            paddingLeft: 10,
+            borderLeft: '1.5px solid var(--border)',
+            paddingTop: 3,
+            paddingBottom: 3,
+            gap: 6,
+          }}
+        >
+          <input
+            className="input"
+            style={{ flex: 1, padding: '5px 8px', fontSize: '0.83rem' }}
+            placeholder={`Add level ${depth + 1} subtask...`}
+            value={childDraft}
+            onChange={(e) => setChildDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                submitChild();
+              } else if (e.key === 'Escape') {
+                setAddingChild(false);
+                setChildDraft('');
+              }
+            }}
+            autoFocus
+          />
+          <button type="button" className="btn btn-secondary btn-sm" onClick={submitChild}>
+            Add
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 26, height: 26 }}
+            onClick={() => {
+              setAddingChild(false);
+              setChildDraft('');
+            }}
+            aria-label="Cancel subtask"
+          >
+            <X size={12} />
+          </button>
+        </div>
+      )}
+
+      {/* Recursive nested subtasks (max 3 levels) */}
+      {step.subtasks && step.subtasks.length > 0 && (
+        <div
+          className="stack-sm"
+          style={{
+            marginLeft: 16,
+            paddingLeft: 10,
+            borderLeft: '1.5px solid var(--border)',
+            gap: 2,
+          }}
+        >
+          {step.subtasks.map((child) => (
+            <StepTreeNode
+              key={child.id}
+              goalId={goalId}
+              step={child}
+              depth={depth + 1}
+              onToggle={onToggle}
+              onEdit={onEdit}
+              onAddSubtask={onAddSubtask}
+              onDelete={onDelete}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function DirectionPage() {
   const {
     data,
     addGoal,
+    updateGoal,
     changeGoalStatus,
     toggleGoalFocus,
     addGoalStep,
+    editGoalStep,
     toggleGoalStep,
     deleteGoalStep,
     removeGoal,
     addPrinciple,
     revisePrincipleItem,
+    updatePrincipleMeta,
     removePrinciple,
     upsertLifeArea,
     openReflectWithPrompt,
@@ -43,6 +261,12 @@ export function DirectionPage() {
   const [goalFocus, setGoalFocus] = useState(true);
   const [stepDrafts, setStepDrafts] = useState<Record<string, string>>({});
 
+  // Goal inline edit state
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
+  const [editGoalTitle, setEditGoalTitle] = useState('');
+  const [editGoalWhy, setEditGoalWhy] = useState('');
+  const [editGoalAreaId, setEditGoalAreaId] = useState('');
+
   // Goal status modal
   const [statusModal, setStatusModal] = useState<{ goal: Goal; target: GoalStatus } | null>(null);
   const [statusNote, setStatusNote] = useState('');
@@ -54,6 +278,11 @@ export function DirectionPage() {
   const [prinAreaId, setPrinAreaId] = useState('');
   const [prinStatus, setPrinStatus] = useState<PrincipleStatus>('active');
   const [expandedHistory, setExpandedHistory] = useState<Record<string, boolean>>({});
+
+  // Principle inline meta edit state
+  const [editingPrinId, setEditingPrinId] = useState<string | null>(null);
+  const [editPrinContext, setEditPrinContext] = useState('');
+  const [editPrinAreaId, setEditPrinAreaId] = useState('');
 
   // Revise Principle modal
   const [revising, setRevising] = useState<Principle | null>(null);
@@ -95,10 +324,28 @@ export function DirectionPage() {
     setShowNewGoal(false);
   };
 
+  const startEditGoal = (g: Goal) => {
+    setEditingGoalId(g.id);
+    setEditGoalTitle(g.title);
+    setEditGoalWhy(g.why);
+    setEditGoalAreaId(g.lifeAreaId ?? '');
+  };
+
+  const saveEditGoal = async (g: Goal) => {
+    if (!editGoalTitle.trim()) return;
+    await updateGoal({
+      ...g,
+      title: editGoalTitle.trim(),
+      why: editGoalWhy.trim(),
+      lifeAreaId: editGoalAreaId || undefined,
+    });
+    setEditingGoalId(null);
+  };
+
   const handleAddStep = async (goalId: string) => {
     const draft = (stepDrafts[goalId] ?? '').trim();
     if (!draft) return;
-    await addGoalStep(goalId, draft);
+    await addGoalStep(goalId, draft, null);
     setStepDrafts((prev) => ({ ...prev, [goalId]: '' }));
   };
 
@@ -123,6 +370,20 @@ export function DirectionPage() {
     setPrinAreaId('');
     setPrinStatus('active');
     setShowNewPrinciple(false);
+  };
+
+  const startEditPrinMeta = (p: Principle) => {
+    setEditingPrinId(p.id);
+    setEditPrinContext(p.context);
+    setEditPrinAreaId(p.lifeAreaId ?? '');
+  };
+
+  const saveEditPrinMeta = async (id: string) => {
+    await updatePrincipleMeta(id, {
+      context: editPrinContext.trim(),
+      lifeAreaId: editPrinAreaId || undefined,
+    });
+    setEditingPrinId(null);
   };
 
   const openReviseModal = (p: Principle) => {
@@ -163,7 +424,8 @@ export function DirectionPage() {
         <div>
           <h1>Direction</h1>
           <p className="page-subtitle">
-            Goals connected to their purpose, principles that can evolve, and your core life areas.
+            Goals connected to their purpose (with up to 3 levels of subtasks), evolving
+            principles, and life areas.
           </p>
         </div>
 
@@ -285,7 +547,7 @@ export function DirectionPage() {
                 </div>
                 <div className="field" style={{ flex: 1, minWidth: 180 }}>
                   <label className="field-label" htmlFor="goal-first-step">
-                    First small next step (optional)
+                    First task (optional)
                   </label>
                   <input
                     id="goal-first-step"
@@ -327,79 +589,132 @@ export function DirectionPage() {
             <div className="stack-md">
               {filteredGoals.map((goal) => {
                 const area = goal.lifeAreaId ? areaMap.get(goal.lifeAreaId) : undefined;
+                const isEditingGoal = editingGoalId === goal.id;
+
                 return (
                   <article key={goal.id} className="card stack-md">
-                    <div className="row-between" style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
-                      <div className="stack-sm" style={{ gap: 4, flex: 1, minWidth: 200 }}>
-                        <div className="row-wrap" style={{ gap: 8 }}>
-                          <h3>{goal.title}</h3>
-                          {area && (
-                            <span className="pill">
-                              <span className="pill-dot" style={{ backgroundColor: area.color }} />
-                              {area.name}
-                            </span>
-                          )}
-                        </div>
-                        {goal.why && <p className="text-sm text-muted">{goal.why}</p>}
-                      </div>
-
-                      <div className="row" style={{ gap: 4 }}>
-                        {goal.status === 'active' && (
+                    {isEditingGoal ? (
+                      <div className="stack-sm">
+                        <input
+                          className="input"
+                          value={editGoalTitle}
+                          onChange={(e) => setEditGoalTitle(e.target.value)}
+                          placeholder="Goal title"
+                        />
+                        <textarea
+                          className="textarea"
+                          style={{ minHeight: 62 }}
+                          value={editGoalWhy}
+                          onChange={(e) => setEditGoalWhy(e.target.value)}
+                          placeholder="Why this matters"
+                        />
+                        <select
+                          aria-label="Edit goal life area"
+                          className="select"
+                          value={editGoalAreaId}
+                          onChange={(e) => setEditGoalAreaId(e.target.value)}
+                        >
+                          <option value="">No life area</option>
+                          {activeAreas.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="row">
                           <button
                             type="button"
-                            className={`pill ${goal.focused ? 'pill-warm' : ''}`}
-                            onClick={() => toggleGoalFocus(goal.id)}
-                            title="Pin to Today (max 3)"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => saveEditGoal(goal)}
                           >
-                            <Star size={12} fill={goal.focused ? 'currentColor' : 'none'} />
-                            {goal.focused ? 'Focused' : 'Focus'}
+                            Save goal
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 30, height: 30 }}
-                          title="Delete goal"
-                          onClick={() => removeGoal(goal.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setEditingGoalId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div
+                        className="row-between"
+                        style={{ alignItems: 'flex-start', flexWrap: 'wrap' }}
+                      >
+                        <div className="stack-sm" style={{ gap: 4, flex: 1, minWidth: 200 }}>
+                          <div className="row-wrap" style={{ gap: 8 }}>
+                            <h3>{goal.title}</h3>
+                            {area && (
+                              <span className="pill">
+                                <span
+                                  className="pill-dot"
+                                  style={{ backgroundColor: area.color }}
+                                />
+                                {area.name}
+                              </span>
+                            )}
+                          </div>
+                          {goal.why && <p className="text-sm text-muted">{goal.why}</p>}
+                        </div>
 
-                    {/* Next Steps */}
+                        <div className="row" style={{ gap: 4 }}>
+                          {goal.status === 'active' && (
+                            <button
+                              type="button"
+                              className={`pill ${goal.focused ? 'pill-warm' : ''}`}
+                              onClick={() => toggleGoalFocus(goal.id)}
+                              title="Pin to Today (max 3)"
+                            >
+                              <Star size={12} fill={goal.focused ? 'currentColor' : 'none'} />
+                              {goal.focused ? 'Focused' : 'Focus'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 30, height: 30 }}
+                            title="Edit goal"
+                            aria-label="Edit goal"
+                            onClick={() => startEditGoal(goal)}
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 30, height: 30 }}
+                            title="Delete goal"
+                            onClick={() => removeGoal(goal.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3-Level Nested Tasks & Subtasks */}
                     {goal.status === 'active' && (
                       <div className="stack-sm">
                         {goal.steps.map((step) => (
-                          <div key={step.id} className="step-row">
-                            <button
-                              type="button"
-                              className={`step-check ${step.done ? 'done' : ''}`}
-                              onClick={() => toggleGoalStep(goal.id, step.id)}
-                              aria-label={`Toggle "${step.text}"`}
-                            >
-                              {step.done && <Check size={12} strokeWidth={3} />}
-                            </button>
-                            <span className={`step-text ${step.done ? 'done' : ''}`}>
-                              {step.text}
-                            </span>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 24, height: 24 }}
-                              onClick={() => deleteGoalStep(goal.id, step.id)}
-                              aria-label="Remove step"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
+                          <StepTreeNode
+                            key={step.id}
+                            goalId={goal.id}
+                            step={step}
+                            depth={1}
+                            onToggle={toggleGoalStep}
+                            onEdit={editGoalStep}
+                            onAddSubtask={addGoalStep}
+                            onDelete={deleteGoalStep}
+                          />
                         ))}
 
                         <div className="row" style={{ marginTop: 4 }}>
                           <input
                             className="input"
                             style={{ padding: '7px 10px', fontSize: '0.86rem' }}
-                            placeholder="Add a small next step..."
+                            placeholder="Add a task (use + on any task for up to 3 levels)..."
                             value={stepDrafts[goal.id] ?? ''}
                             onChange={(e) =>
                               setStepDrafts((prev) => ({ ...prev, [goal.id]: e.target.value }))
@@ -423,7 +738,10 @@ export function DirectionPage() {
                     )}
 
                     {/* Status actions */}
-                    <div className="row-wrap" style={{ paddingTop: 4, borderTop: '1px solid var(--border)' }}>
+                    <div
+                      className="row-wrap"
+                      style={{ paddingTop: 4, borderTop: '1px solid var(--border)' }}
+                    >
                       {goal.status === 'active' ? (
                         <>
                           <button
@@ -471,7 +789,8 @@ export function DirectionPage() {
                       )}
                       {goal.statusHistory.length > 1 && (
                         <span className="text-xs text-muted" style={{ marginLeft: 'auto' }}>
-                          Last changed {formatShortDate(goal.statusHistory[goal.statusHistory.length - 1].createdAt)}
+                          Last changed{' '}
+                          {formatShortDate(goal.statusHistory[goal.statusHistory.length - 1].createdAt)}
                         </span>
                       )}
                     </div>
@@ -596,6 +915,7 @@ export function DirectionPage() {
                     {list.map((p) => {
                       const area = p.lifeAreaId ? areaMap.get(p.lifeAreaId) : undefined;
                       const historyOpen = Boolean(expandedHistory[p.id]);
+                      const isEditingMeta = editingPrinId === p.id;
                       return (
                         <article key={p.id} className="card stack-sm">
                           <div className="row-between" style={{ flexWrap: 'wrap', gap: 6 }}>
@@ -617,15 +937,27 @@ export function DirectionPage() {
                                 {p.revisions.length === 1 ? 'version' : 'versions'}
                               </span>
                             </div>
-                            <button
-                              type="button"
-                              className="icon-btn"
-                              style={{ width: 28, height: 28 }}
-                              title="Delete principle"
-                              onClick={() => removePrinciple(p.id)}
-                            >
-                              <Trash2 size={14} />
-                            </button>
+                            <div className="row" style={{ gap: 2 }}>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 28, height: 28 }}
+                                title="Edit note or life area"
+                                aria-label="Edit principle details"
+                                onClick={() => startEditPrinMeta(p)}
+                              >
+                                <Edit3 size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn"
+                                style={{ width: 28, height: 28 }}
+                                title="Delete principle"
+                                onClick={() => removePrinciple(p.id)}
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
                           </div>
 
                           <p
@@ -635,7 +967,47 @@ export function DirectionPage() {
                             “{p.statement}”
                           </p>
 
-                          {p.context && <p className="text-sm text-muted">{p.context}</p>}
+                          {isEditingMeta ? (
+                            <div className="stack-sm">
+                              <input
+                                className="input"
+                                placeholder="Why this matters / context"
+                                value={editPrinContext}
+                                onChange={(e) => setEditPrinContext(e.target.value)}
+                              />
+                              <select
+                                aria-label="Edit principle life area"
+                                className="select"
+                                value={editPrinAreaId}
+                                onChange={(e) => setEditPrinAreaId(e.target.value)}
+                              >
+                                <option value="">Any area</option>
+                                {activeAreas.map((a) => (
+                                  <option key={a.id} value={a.id}>
+                                    {a.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <div className="row">
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => saveEditPrinMeta(p.id)}
+                                >
+                                  Save details
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => setEditingPrinId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            p.context && <p className="text-sm text-muted">{p.context}</p>
+                          )}
 
                           <div className="row-wrap" style={{ marginTop: 4 }}>
                             <button
@@ -775,7 +1147,8 @@ export function DirectionPage() {
                       width: 24,
                       height: 24,
                       borderRadius: '50%',
-                      border: editingArea.color === c ? '2px solid var(--text)' : '2px solid transparent',
+                      border:
+                        editingArea.color === c ? '2px solid var(--text)' : '2px solid transparent',
                       backgroundColor: c,
                       padding: 0,
                     }}

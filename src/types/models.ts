@@ -164,6 +164,7 @@ export interface ActionStep {
   done: boolean;
   createdAt: string;
   doneAt?: string;
+  subtasks?: ActionStep[];
 }
 
 export interface GoalStatusHistory {

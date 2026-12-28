@@ -1,8 +1,11 @@
 import React, { useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
-  Download,
+  Copy,
+  ExternalLink,
   KeyRound,
   RefreshCw,
   RotateCcw,
@@ -15,7 +18,7 @@ import { useApp } from '../state/AppContext';
 import { testGeminiKey } from '../services/gemini';
 import type { BackupPayload, CurrencyCode, ThemePreference } from '../types/models';
 import { CURRENCY_OPTIONS } from '../utils/currency';
-import { formatShortDate } from '../utils/idAndDate';
+import { formatShortDate, safeCopyText } from '../utils/idAndDate';
 
 export function SettingsModal() {
   const {
@@ -44,7 +47,9 @@ export function SettingsModal() {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [restoreMode, setRestoreMode] = useState<'merge' | 'replace'>('merge');
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showAdvancedDrive, setShowAdvancedDrive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   if (!settingsOpen) return null;
 
@@ -288,101 +293,158 @@ export function SettingsModal() {
 
           <hr className="divider" />
 
-          {/* Google Drive Sync */}
+          {/* Backup & Google Drive (Simple 2-tap first, Advanced collapsed) */}
           <section className="stack-md">
             <span className="section-label">
-              <Cloud size={13} /> Google Drive Sync & Backup (Free)
+              <Cloud size={13} /> Backup & Google Drive (Free)
             </span>
-            <p className="field-hint">
-              Stores a private backup inside your own Google Drive’s hidden app folder so your phone
-              and computer can stay in sync for $0. See <strong>SETUP_GUIDE.md</strong> for the
-              5-minute one-time setup.
-            </p>
-            <div className="field">
-              <label className="field-label" htmlFor="drive-client-id">
-                Google OAuth Client ID (optional)
-              </label>
-              <input
-                id="drive-client-id"
-                type="text"
-                className="input"
-                placeholder="123456-abc...apps.googleusercontent.com"
-                value={driveClientId}
-                onChange={(e) => setDriveClientId(e.target.value)}
-                autoComplete="off"
-              />
+
+            <div className="card-quiet stack-sm">
+              <p className="text-sm text-secondary" style={{ lineHeight: 1.5 }}>
+                <strong>Zero setup needed.</strong> On your Android phone, tap{' '}
+                <strong>Backup to Google Drive</strong> → pick <strong>Drive</strong> → tap{' '}
+                <strong>Save</strong>. On a computer, it downloads a <code>.json</code> file you
+                can drop into Google Drive.
+              </p>
+              <div className="row-wrap" style={{ marginTop: 2 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={downloadBackup}>
+                  <Cloud size={14} />
+                  Backup to Google Drive
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Upload size={14} />
+                  Restore Backup
+                </button>
+                <select
+                  aria-label="Restore mode"
+                  className="select"
+                  style={{ width: 'auto', padding: '6px 10px', fontSize: '0.82rem' }}
+                  value={restoreMode}
+                  onChange={(e) => setRestoreMode(e.target.value as 'merge' | 'replace')}
+                >
+                  <option value="merge">Merge safely</option>
+                  <option value="replace">Replace local</option>
+                </select>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="application/json,.json"
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelected}
+                />
+              </div>
+              <div className="row-wrap text-xs text-muted" style={{ justifyContent: 'space-between' }}>
+                <span>
+                  {data.settings.lastBackupAt
+                    ? `Last backed up: ${formatShortDate(data.settings.lastBackupAt)}`
+                    : 'Your private Gemini key is never included in backups.'}
+                </span>
+                <a
+                  href="https://drive.google.com/drive/my-drive"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="row"
+                  style={{ gap: 4 }}
+                >
+                  Open Google Drive <ExternalLink size={11} />
+                </a>
+              </div>
             </div>
-            <div className="row-wrap">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleSaveSecrets}>
-                Save Client ID
-              </button>
+
+            <div>
               <button
                 type="button"
-                className="btn btn-primary btn-sm"
-                disabled={syncing || !driveClientId.trim()}
-                onClick={handleSyncNow}
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowAdvancedDrive(!showAdvancedDrive)}
               >
-                <RefreshCw size={14} className={syncing ? 'spin' : ''} />
-                {syncing ? 'Syncing...' : 'Connect & Sync Now'}
+                {showAdvancedDrive ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                Advanced: Automatic Web Auto-Sync
               </button>
             </div>
-            {data.settings.lastSyncedAt && (
-              <p className="field-hint">
-                Last synced: {formatShortDate(data.settings.lastSyncedAt)}
-                {data.settings.syncStatusMessage ? ` — ${data.settings.syncStatusMessage}` : ''}
-              </p>
-            )}
-            {syncError && (
-              <p className="text-sm" style={{ color: 'var(--danger)' }}>
-                {syncError}
-              </p>
-            )}
-          </section>
 
-          <hr className="divider" />
-
-          {/* Manual Backup */}
-          <section className="stack-md">
-            <span className="section-label">Manual Backup File (.json)</span>
-            <p className="field-hint">
-              Works anytime with zero setup. Download a copy of your life records or restore one on
-              another device.
-            </p>
-            <div className="row-wrap">
-              <button type="button" className="btn btn-secondary btn-sm" onClick={downloadBackup}>
-                <Download size={14} />
-                Download Backup
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <Upload size={14} />
-                Restore Backup
-              </button>
-              <select
-                aria-label="Restore mode"
-                className="select"
-                style={{ width: 'auto', padding: '6px 10px', fontSize: '0.82rem' }}
-                value={restoreMode}
-                onChange={(e) => setRestoreMode(e.target.value as 'merge' | 'replace')}
-              >
-                <option value="merge">Merge safely</option>
-                <option value="replace">Replace local</option>
-              </select>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json,.json"
-                style={{ display: 'none' }}
-                onChange={handleFileSelected}
-              />
-            </div>
-            {data.settings.lastBackupAt && (
-              <p className="field-hint">
-                Last downloaded: {formatShortDate(data.settings.lastBackupAt)}
-              </p>
+            {showAdvancedDrive && (
+              <div className="card-quiet stack-sm">
+                <p className="field-hint">
+                  Optional one-time setup for automatic background sync in Chrome/Edge on the web.
+                  (On the Android APK, just use the 2-tap <strong>Backup to Google Drive</strong>{' '}
+                  button above.)
+                </p>
+                {currentOrigin && (
+                  <div className="row-between" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <span className="text-xs text-muted">
+                      Authorized origin: <code>{currentOrigin}</code>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={async () => {
+                        await safeCopyText(currentOrigin);
+                        showToast('Origin link copied.');
+                      }}
+                    >
+                      <Copy size={12} /> Copy
+                    </button>
+                  </div>
+                )}
+                <a
+                  href="https://console.cloud.google.com/apis/credentials"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs row"
+                  style={{ gap: 4, alignSelf: 'flex-start' }}
+                >
+                  Open Google Cloud Console Credentials <ExternalLink size={11} />
+                </a>
+                <div className="field">
+                  <label className="field-label" htmlFor="drive-client-id">
+                    Google OAuth Client ID
+                  </label>
+                  <input
+                    id="drive-client-id"
+                    type="text"
+                    className="input"
+                    placeholder="123456-abc...apps.googleusercontent.com"
+                    value={driveClientId}
+                    onChange={(e) => setDriveClientId(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="row-wrap">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleSaveSecrets}
+                  >
+                    Save Client ID
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={syncing || !driveClientId.trim()}
+                    onClick={handleSyncNow}
+                  >
+                    <RefreshCw size={14} className={syncing ? 'spin' : ''} />
+                    {syncing ? 'Syncing...' : 'Connect & Sync Now'}
+                  </button>
+                </div>
+                {data.settings.lastSyncedAt && (
+                  <p className="field-hint">
+                    Last synced: {formatShortDate(data.settings.lastSyncedAt)}
+                    {data.settings.syncStatusMessage
+                      ? ` — ${data.settings.syncStatusMessage}`
+                      : ''}
+                  </p>
+                )}
+                {syncError && (
+                  <p className="text-sm" style={{ color: 'var(--danger)' }}>
+                    {syncError}
+                  </p>
+                )}
+              </div>
             )}
           </section>
 

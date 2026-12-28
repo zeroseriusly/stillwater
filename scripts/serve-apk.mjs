@@ -7,6 +7,17 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const APK_PATH = path.join(ROOT, 'Stillwater.apk');
+const GRADLE_PATH = path.join(ROOT, 'android', 'app', 'build.gradle');
+
+function getAppVersion() {
+  try {
+    const content = fs.readFileSync(GRADLE_PATH, 'utf8');
+    const match = content.match(/versionName\s+"([^"]+)"/);
+    return match ? match[1] : '1.2';
+  } catch {
+    return '1.2';
+  }
+}
 
 function getLanIPs() {
   const nets = os.networkInterfaces();
@@ -109,7 +120,7 @@ function renderHtml(meta) {
     <h1>Install on Android</h1>
     ${
       meta
-        ? `<p class="meta">Version 1.1 · ${meta.sizeMb} MB · Built ${meta.updatedAt}</p>
+        ? `<p class="meta">Version ${getAppVersion()} · ${meta.sizeMb} MB · Built ${meta.updatedAt}</p>
            <a class="btn" href="/Stillwater.apk" download="Stillwater.apk">Download Stillwater.apk</a>`
         : `<p class="missing">Stillwater.apk was not found in this folder yet.</p>`
     }

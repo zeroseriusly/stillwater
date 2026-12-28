@@ -1,6 +1,7 @@
 import type { AIMode, Goal, JournalEntry, StillwaterData } from '../types/models';
 import { formatMoney } from '../utils/currency';
 import { formatShortDate } from '../utils/idAndDate';
+import { formatStepsForContext } from '../utils/stepTree';
 import {
   computeCashFlow,
   computeEmergencyFund,
@@ -106,9 +107,11 @@ export function buildLifeContextSnapshot(
       const area = g.lifeAreaId ? ` [${areaMap.get(g.lifeAreaId) ?? ''}]` : '';
       lines.push(`- [id:${g.id}] ${g.title}${focusLabel}${area}`);
       if (g.why) lines.push(`  Why: ${g.why}`);
-      const openSteps = g.steps.filter((s) => !s.done);
-      if (openSteps.length > 0) {
-        lines.push(`  Next steps: ${openSteps.map((s) => s.text).join('; ')}`);
+      if (g.steps.length > 0) {
+        lines.push('  Tasks / subtasks:');
+        lines.push(
+          formatStepsForContext(g.steps, 2)
+        );
       }
     }
     lines.push('');

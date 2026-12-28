@@ -64,6 +64,10 @@ export function JournalPage() {
   // Edit state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const [editKind, setEditKind] = useState<EntryKind | undefined>(undefined);
+  const [editAreaId, setEditAreaId] = useState('');
+  const [editGoalId, setEditGoalId] = useState('');
+  const [editTagsRaw, setEditTagsRaw] = useState('');
 
   const areaMap = useMemo(() => new Map(data.lifeAreas.map((a) => [a.id, a])), [data.lifeAreas]);
   const goalMap = useMemo(() => new Map(data.goals.map((g) => [g.id, g])), [data.goals]);
@@ -216,11 +220,26 @@ export function JournalPage() {
   const startEdit = (entry: JournalEntry) => {
     setEditingId(entry.id);
     setEditText(entry.text);
+    setEditKind(entry.kind);
+    setEditAreaId(entry.lifeAreaId ?? '');
+    setEditGoalId(entry.goalId ?? '');
+    setEditTagsRaw(entry.tags.join(', '));
   };
 
   const saveEdit = async (entry: JournalEntry) => {
     if (!editText.trim()) return;
-    await updateEntry({ ...entry, text: editText.trim() });
+    const tags = editTagsRaw
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    await updateEntry({
+      ...entry,
+      text: editText.trim(),
+      kind: editKind,
+      lifeAreaId: editAreaId || undefined,
+      goalId: editGoalId || undefined,
+      tags,
+    });
     setEditingId(null);
   };
 
@@ -505,6 +524,55 @@ export function JournalPage() {
                           className="textarea"
                           value={editText}
                           onChange={(e) => setEditText(e.target.value)}
+                        />
+                        <div className="pill-row">
+                          {ENTRY_KINDS.map((k) => (
+                            <button
+                              key={k.id}
+                              type="button"
+                              className={`pill ${editKind === k.id ? 'active' : ''}`}
+                              onClick={() => setEditKind(editKind === k.id ? undefined : k.id)}
+                            >
+                              {k.label}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="row-wrap" style={{ gap: 8 }}>
+                          <select
+                            aria-label="Edit life area"
+                            className="select"
+                            style={{ flex: 1, minWidth: 140, padding: '7px 10px', fontSize: '0.84rem' }}
+                            value={editAreaId}
+                            onChange={(e) => setEditAreaId(e.target.value)}
+                          >
+                            <option value="">No life area</option>
+                            {activeAreas.map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label="Edit linked goal"
+                            className="select"
+                            style={{ flex: 1, minWidth: 140, padding: '7px 10px', fontSize: '0.84rem' }}
+                            value={editGoalId}
+                            onChange={(e) => setEditGoalId(e.target.value)}
+                          >
+                            <option value="">No goal</option>
+                            {data.goals.map((g) => (
+                              <option key={g.id} value={g.id}>
+                                {g.title}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <input
+                          className="input"
+                          style={{ padding: '7px 10px', fontSize: '0.84rem' }}
+                          placeholder="Tags (comma separated)"
+                          value={editTagsRaw}
+                          onChange={(e) => setEditTagsRaw(e.target.value)}
                         />
                         <div className="row">
                           <button

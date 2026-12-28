@@ -9,9 +9,64 @@ import {
   X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
-import type { EntryKind } from '../types/models';
+import type { ActionStep, EntryKind } from '../types/models';
 import { buildResumePrompt } from '../services/contextBuilder';
 import { formatFriendlyDate, formatRelativeDays } from '../utils/idAndDate';
+
+function OpenStepTree({
+  goalId,
+  steps,
+  onToggle,
+  depth = 1,
+}: {
+  goalId: string;
+  steps: ActionStep[];
+  onToggle: (goalId: string, stepId: string) => void;
+  depth?: number;
+}) {
+  const open = steps.filter((s) => !s.done);
+  const shown = depth === 1 ? open.slice(0, 3) : open;
+  if (shown.length === 0) return null;
+
+  return (
+    <div
+      style={
+        depth > 1
+          ? {
+              marginLeft: 16,
+              paddingLeft: 10,
+              borderLeft: '1.5px solid var(--border)',
+              marginTop: 2,
+            }
+          : undefined
+      }
+    >
+      {shown.map((step) => (
+        <div key={step.id}>
+          <div className="step-row">
+            <button
+              type="button"
+              className={`step-check ${step.done ? 'done' : ''}`}
+              onClick={() => onToggle(goalId, step.id)}
+              aria-label={`Mark "${step.text}" done`}
+            >
+              {step.done && <Check size={12} strokeWidth={3} />}
+            </button>
+            <span className="step-text">{step.text}</span>
+          </div>
+          {step.subtasks && step.subtasks.length > 0 && (
+            <OpenStepTree
+              goalId={goalId}
+              steps={step.subtasks}
+              onToggle={onToggle}
+              depth={depth + 1}
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const QUICK_KINDS: Array<{ id: EntryKind; label: string }> = [
   { id: 'thought', label: 'Thought' },
@@ -273,19 +328,11 @@ export function TodayPage() {
 
                   {openSteps.length > 0 && (
                     <div style={{ marginTop: 4 }}>
-                      {openSteps.slice(0, 3).map((step) => (
-                        <div key={step.id} className="step-row">
-                          <button
-                            type="button"
-                            className={`step-check ${step.done ? 'done' : ''}`}
-                            onClick={() => toggleGoalStep(goal.id, step.id)}
-                            aria-label={`Mark "${step.text}" done`}
-                          >
-                            {step.done && <Check size={12} strokeWidth={3} />}
-                          </button>
-                          <span className="step-text">{step.text}</span>
-                        </div>
-                      ))}
+                      <OpenStepTree
+                        goalId={goal.id}
+                        steps={goal.steps}
+                        onToggle={toggleGoalStep}
+                      />
                     </div>
                   )}
                 </article>

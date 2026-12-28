@@ -5,6 +5,7 @@ import {
   Circle,
   ClipboardPaste,
   Copy,
+  Edit3,
   Lock,
   MessageCircle,
   Plus,
@@ -155,6 +156,36 @@ export function FinancesPage() {
   const [decReason, setDecReason] = useState('');
   const [editingOutcomeId, setEditingOutcomeId] = useState<string | null>(null);
   const [outcomeDraft, setOutcomeDraft] = useState('');
+
+  // Inline Edit states for every list
+  const [editingDebtId, setEditingDebtId] = useState<string | null>(null);
+  const [edDebtName, setEdDebtName] = useState('');
+  const [edDebtBal, setEdDebtBal] = useState('');
+  const [edDebtPay, setEdDebtPay] = useState('');
+  const [edDebtRate, setEdDebtRate] = useState('');
+
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [edBillName, setEdBillName] = useState('');
+  const [edBillAmt, setEdBillAmt] = useState('');
+  const [edBillFreq, setEdBillFreq] = useState<'monthly' | 'yearly'>('monthly');
+  const [edBillEss, setEdBillEss] = useState(false);
+
+  const [editingAccId, setEditingAccId] = useState<string | null>(null);
+  const [edAccName, setEdAccName] = useState('');
+  const [edAccCat, setEdAccCat] = useState<AssetCategory>('cash');
+  const [edAccBal, setEdAccBal] = useState('');
+  const [edAccEf, setEdAccEf] = useState(false);
+
+  const [editingSnapId, setEditingSnapId] = useState<string | null>(null);
+  const [edSnapAssets, setEdSnapAssets] = useState('');
+  const [edSnapDebts, setEdSnapDebts] = useState('');
+  const [edSnapNote, setEdSnapNote] = useState('');
+
+  const [editingDecId, setEditingDecId] = useState<string | null>(null);
+  const [edDecTitle, setEdDecTitle] = useState('');
+  const [edDecAmount, setEdDecAmount] = useState('');
+  const [edDecReason, setEdDecReason] = useState('');
+  const [edDecOutcome, setEdDecOutcome] = useState('');
 
   const askMoneyAI = (prompt: string, mode: AIMode = 'analyst', title = 'Financial check-in') => {
     const trimmed = prompt.trim();
@@ -335,6 +366,117 @@ export function FinancesPage() {
     setEditingOutcomeId(null);
     setOutcomeDraft('');
     showToast('Outcome note saved.');
+  };
+
+  const handleUpdateDebt = async (id: string) => {
+    if (!edDebtName.trim()) return;
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      debts: prev.debts.map((d) =>
+        d.id === id
+          ? {
+              ...d,
+              name: edDebtName.trim(),
+              balance: parseAmount(edDebtBal),
+              monthlyPayment: parseAmount(edDebtPay),
+              interestRate: edDebtRate.trim() ? Number(edDebtRate) : undefined,
+              updatedAt: ts,
+            }
+          : d
+      ),
+    }));
+    setEditingDebtId(null);
+    showToast('Debt updated.');
+  };
+
+  const handleUpdateBill = async (id: string) => {
+    if (!edBillName.trim()) return;
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      bills: prev.bills.map((b) =>
+        b.id === id
+          ? {
+              ...b,
+              name: edBillName.trim(),
+              amount: parseAmount(edBillAmt),
+              frequency: edBillFreq,
+              essential: edBillEss,
+              updatedAt: ts,
+            }
+          : b
+      ),
+    }));
+    setEditingBillId(null);
+    showToast('Bill updated.');
+  };
+
+  const handleUpdateAccount = async (id: string) => {
+    if (!edAccName.trim()) return;
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              name: edAccName.trim(),
+              category: edAccCat,
+              balance: parseAmount(edAccBal),
+              isEmergencyFund: edAccEf,
+              updatedAt: ts,
+            }
+          : a
+      ),
+    }));
+    setEditingAccId(null);
+    showToast('Account updated.');
+  };
+
+  const handleUpdateSnapshot = async (id: string) => {
+    const assets = parseAmount(edSnapAssets);
+    const debts = parseAmount(edSnapDebts);
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      snapshots: prev.snapshots.map((s) =>
+        s.id === id
+          ? {
+              ...s,
+              assets,
+              debts,
+              netWorth: assets - debts,
+              note: edSnapNote.trim(),
+              updatedAt: ts,
+            }
+          : s
+      ),
+    }));
+    setEditingSnapId(null);
+    showToast('Snapshot updated.');
+  };
+
+  const handleUpdateDecision = async (id: string) => {
+    if (!edDecTitle.trim()) return;
+    const ts = nowIso();
+    await updateFinance((prev) => ({
+      ...prev,
+      decisions: prev.decisions.map((d) =>
+        d.id === id
+          ? {
+              ...d,
+              title: edDecTitle.trim(),
+              amount: edDecAmount.trim() ? parseAmount(edDecAmount) : undefined,
+              reasoning: edDecReason.trim(),
+              outcome: edDecOutcome.trim() || undefined,
+              updatedAt: ts,
+            }
+          : d
+      ),
+    }));
+    setEditingDecId(null);
+    showToast('Decision updated.');
   };
 
   const targetAllocSum = Object.values(fin.targetAllocation ?? {}).reduce(
@@ -925,61 +1067,131 @@ export function FinancesPage() {
             No recurring bills recorded yet. Adding fixed subscriptions makes hidden leaks visible.
           </p>
         ) : (
-          fin.bills.map((b) => (
-            <div
-              key={b.id}
-              className="row-between"
-              style={{
-                padding: '8px 12px',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border)',
-                opacity: b.active ? 1 : 0.55,
-                flexWrap: 'wrap',
-              }}
-            >
-              <div className="row-wrap" style={{ gap: 8 }}>
-                <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{b.name}</span>
-                <span className={`pill ${b.essential ? 'active' : 'pill-warm'}`}>
-                  {b.essential ? 'Essential' : 'Optional'}
-                </span>
+          fin.bills.map((b) =>
+            editingBillId === b.id ? (
+              <div key={b.id} className="card-quiet stack-sm">
+                <div className="stat-grid">
+                  <input
+                    className="input"
+                    value={edBillName}
+                    onChange={(e) => setEdBillName(e.target.value)}
+                    placeholder="Bill name"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    className="input"
+                    value={edBillAmt}
+                    onChange={(e) => setEdBillAmt(e.target.value)}
+                    placeholder={`Amount (${sym})`}
+                  />
+                  <select
+                    aria-label="Edit bill frequency"
+                    className="select"
+                    value={edBillFreq}
+                    onChange={(e) => setEdBillFreq(e.target.value as 'monthly' | 'yearly')}
+                  >
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </div>
+                <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={edBillEss}
+                    onChange={(e) => setEdBillEss(e.target.checked)}
+                  />
+                  Essential bill
+                </label>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handleUpdateBill(b.id)}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setEditingBillId(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
               </div>
-              <div className="row">
-                <span className="text-sm" style={{ fontWeight: 500 }}>
-                  {fmt(b.amount)}/{b.frequency === 'yearly' ? 'yr' : 'mo'}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() =>
-                    updateFinance((prev) => ({
-                      ...prev,
-                      bills: prev.bills.map((item) =>
-                        item.id === b.id
-                          ? { ...item, active: !item.active, updatedAt: nowIso() }
-                          : item
-                      ),
-                    }))
-                  }
-                >
-                  {b.active ? 'Pause' : 'Resume'}
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  style={{ width: 28, height: 28 }}
-                  aria-label="Delete bill"
-                  onClick={() =>
-                    updateFinance((prev) => ({
-                      ...prev,
-                      bills: prev.bills.filter((item) => item.id !== b.id),
-                    }))
-                  }
-                >
-                  <Trash2 size={13} />
-                </button>
+            ) : (
+              <div
+                key={b.id}
+                className="row-between"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border)',
+                  opacity: b.active ? 1 : 0.55,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div className="row-wrap" style={{ gap: 8 }}>
+                  <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{b.name}</span>
+                  <span className={`pill ${b.essential ? 'active' : 'pill-warm'}`}>
+                    {b.essential ? 'Essential' : 'Optional'}
+                  </span>
+                </div>
+                <div className="row">
+                  <span className="text-sm" style={{ fontWeight: 500 }}>
+                    {fmt(b.amount)}/{b.frequency === 'yearly' ? 'yr' : 'mo'}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() =>
+                      updateFinance((prev) => ({
+                        ...prev,
+                        bills: prev.bills.map((item) =>
+                          item.id === b.id
+                            ? { ...item, active: !item.active, updatedAt: nowIso() }
+                            : item
+                        ),
+                      }))
+                    }
+                  >
+                    {b.active ? 'Pause' : 'Resume'}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 28, height: 28 }}
+                    aria-label="Edit bill"
+                    title="Edit bill"
+                    onClick={() => {
+                      setEditingBillId(b.id);
+                      setEdBillName(b.name);
+                      setEdBillAmt(String(b.amount));
+                      setEdBillFreq(b.frequency);
+                      setEdBillEss(b.essential);
+                    }}
+                  >
+                    <Edit3 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 28, height: 28 }}
+                    aria-label="Delete bill"
+                    onClick={() =>
+                      updateFinance((prev) => ({
+                        ...prev,
+                        bills: prev.bills.filter((item) => item.id !== b.id),
+                      }))
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
-            </div>
-          ))
+            )
+          )
         )}
       </section>
 
@@ -1091,6 +1303,61 @@ export function FinancesPage() {
           </label>
         ) : (
           fin.debts.map((d) => {
+            if (editingDebtId === d.id) {
+              return (
+                <div key={d.id} className="card-quiet stack-sm">
+                  <div className="stat-grid">
+                    <input
+                      className="input"
+                      placeholder="Debt name"
+                      value={edDebtName}
+                      onChange={(e) => setEdDebtName(e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      className="input"
+                      placeholder={`Remaining balance (${sym})`}
+                      value={edDebtBal}
+                      onChange={(e) => setEdDebtBal(e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      className="input"
+                      placeholder={`Monthly payment (${sym})`}
+                      value={edDebtPay}
+                      onChange={(e) => setEdDebtPay(e.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step="0.1"
+                      className="input"
+                      placeholder="Interest % APR"
+                      value={edDebtRate}
+                      onChange={(e) => setEdDebtRate(e.target.value)}
+                    />
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => handleUpdateDebt(d.id)}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => setEditingDebtId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            }
             const isToxic =
               (Number(d.balance) || 0) > 0 && (Number(d.interestRate) || 0) > stage.toxicThreshold;
             return (
@@ -1112,13 +1379,15 @@ export function FinancesPage() {
                   <div className="row-wrap" style={{ gap: 6 }}>
                     <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{d.name}</span>
                     {isToxic && (
-                      <span className="pill pill-warm">High interest (&gt;{stage.toxicThreshold}%)</span>
+                      <span className="pill pill-warm">
+                        High interest (&gt;{stage.toxicThreshold}%)
+                      </span>
                     )}
                   </div>
                   <div className="text-xs text-muted">
                     {[
                       d.monthlyPayment ? `${fmt(d.monthlyPayment)}/mo` : '',
-                      d.interestRate ? `${d.interestRate}% APR` : 'No APR entered',
+                      d.interestRate !== undefined ? `${d.interestRate}% APR` : 'No APR entered',
                     ]
                       .filter(Boolean)
                       .join(' · ')}
@@ -1126,6 +1395,22 @@ export function FinancesPage() {
                 </div>
                 <div className="row">
                   <span style={{ fontWeight: 600 }}>{fmt(d.balance)}</span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ width: 28, height: 28 }}
+                    aria-label={`Edit ${d.name}`}
+                    title="Edit debt"
+                    onClick={() => {
+                      setEditingDebtId(d.id);
+                      setEdDebtName(d.name);
+                      setEdDebtBal(String(d.balance));
+                      setEdDebtPay(String(d.monthlyPayment));
+                      setEdDebtRate(d.interestRate !== undefined ? String(d.interestRate) : '');
+                    }}
+                  >
+                    <Edit3 size={13} />
+                  </button>
                   <button
                     type="button"
                     className="icon-btn"
@@ -1400,40 +1685,102 @@ export function FinancesPage() {
 
             {fin.snapshots.length > 0 && (
               <div className="stack-sm">
-                {fin.snapshots.slice(0, 6).map((s) => (
-                  <div
-                    key={s.id}
-                    className="row-between"
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      backgroundColor: 'var(--surface-subtle)',
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <div>
-                      <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
-                        {fmt(s.netWorth)}
-                      </span>{' '}
-                      <span className="text-xs text-muted">{formatShortDate(s.createdAt)}</span>
-                      {s.note && <p className="text-xs text-muted">{s.note}</p>}
+                {fin.snapshots.slice(0, 6).map((s) =>
+                  editingSnapId === s.id ? (
+                    <div key={s.id} className="card-quiet stack-sm">
+                      <div className="stat-grid">
+                        <input
+                          type="number"
+                          min={0}
+                          className="input"
+                          placeholder={`Assets (${sym})`}
+                          value={edSnapAssets}
+                          onChange={(e) => setEdSnapAssets(e.target.value)}
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          className="input"
+                          placeholder={`Debts (${sym})`}
+                          value={edSnapDebts}
+                          onChange={(e) => setEdSnapDebts(e.target.value)}
+                        />
+                      </div>
+                      <input
+                        className="input"
+                        placeholder="Snapshot note"
+                        value={edSnapNote}
+                        onChange={(e) => setEdSnapNote(e.target.value)}
+                      />
+                      <div className="row">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleUpdateSnapshot(s.id)}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setEditingSnapId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 28, height: 28 }}
-                      aria-label="Delete snapshot"
-                      onClick={() =>
-                        updateFinance((prev) => ({
-                          ...prev,
-                          snapshots: prev.snapshots.filter((item) => item.id !== s.id),
-                        }))
-                      }
+                  ) : (
+                    <div
+                      key={s.id}
+                      className="row-between"
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: 'var(--radius-sm)',
+                        backgroundColor: 'var(--surface-subtle)',
+                        flexWrap: 'wrap',
+                      }}
                     >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                          {fmt(s.netWorth)}
+                        </span>{' '}
+                        <span className="text-xs text-muted">{formatShortDate(s.createdAt)}</span>
+                        {s.note && <p className="text-xs text-muted">{s.note}</p>}
+                      </div>
+                      <div className="row" style={{ gap: 2 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Edit snapshot"
+                          title="Edit snapshot"
+                          onClick={() => {
+                            setEditingSnapId(s.id);
+                            setEdSnapAssets(String(s.assets));
+                            setEdSnapDebts(String(s.debts));
+                            setEdSnapNote(s.note);
+                          }}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Delete snapshot"
+                          onClick={() =>
+                            updateFinance((prev) => ({
+                              ...prev,
+                              snapshots: prev.snapshots.filter((item) => item.id !== s.id),
+                            }))
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                )}
               </div>
             )}
           </section>
@@ -1517,46 +1864,119 @@ export function FinancesPage() {
             {fin.accounts.length === 0 ? (
               <p className="text-sm text-muted">No accounts added yet.</p>
             ) : (
-              fin.accounts.map((acc) => (
-                <div
-                  key={acc.id}
-                  className="row-between"
-                  style={{
-                    padding: '8px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div className="row-wrap" style={{ gap: 8 }}>
-                    <span
-                      className="pill-dot"
-                      style={{ backgroundColor: ASSET_CATEGORY_META[acc.category].color }}
-                    />
-                    <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{acc.name}</span>
-                    <span className="text-xs text-muted">
-                      {ASSET_CATEGORY_META[acc.category].label}
-                    </span>
+              fin.accounts.map((acc) =>
+                editingAccId === acc.id ? (
+                  <div key={acc.id} className="card-quiet stack-sm">
+                    <div className="stat-grid">
+                      <input
+                        className="input"
+                        value={edAccName}
+                        onChange={(e) => setEdAccName(e.target.value)}
+                        placeholder="Account name"
+                      />
+                      <select
+                        aria-label="Edit account category"
+                        className="select"
+                        value={edAccCat}
+                        onChange={(e) => setEdAccCat(e.target.value as AssetCategory)}
+                      >
+                        {ASSET_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {ASSET_CATEGORY_META[cat].label}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        min={0}
+                        className="input"
+                        value={edAccBal}
+                        onChange={(e) => setEdAccBal(e.target.value)}
+                        placeholder={`Balance (${sym})`}
+                      />
+                    </div>
+                    <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={edAccEf}
+                        onChange={(e) => setEdAccEf(e.target.checked)}
+                      />
+                      Count toward Emergency Fund if manual cash box is blank
+                    </label>
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleUpdateAccount(acc.id)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setEditingAccId(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
                   </div>
-                  <div className="row">
-                    <span style={{ fontWeight: 600 }}>{fmt(acc.balance)}</span>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 28, height: 28 }}
-                      aria-label="Delete account"
-                      onClick={() =>
-                        updateFinance((prev) => ({
-                          ...prev,
-                          accounts: prev.accounts.filter((item) => item.id !== acc.id),
-                        }))
-                      }
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                ) : (
+                  <div
+                    key={acc.id}
+                    className="row-between"
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border)',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div className="row-wrap" style={{ gap: 8 }}>
+                      <span
+                        className="pill-dot"
+                        style={{ backgroundColor: ASSET_CATEGORY_META[acc.category].color }}
+                      />
+                      <span style={{ fontWeight: 500, fontSize: '0.92rem' }}>{acc.name}</span>
+                      <span className="text-xs text-muted">
+                        {ASSET_CATEGORY_META[acc.category].label}
+                      </span>
+                    </div>
+                    <div className="row">
+                      <span style={{ fontWeight: 600 }}>{fmt(acc.balance)}</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28 }}
+                        aria-label="Edit account"
+                        title="Edit account"
+                        onClick={() => {
+                          setEditingAccId(acc.id);
+                          setEdAccName(acc.name);
+                          setEdAccCat(acc.category);
+                          setEdAccBal(String(acc.balance));
+                          setEdAccEf(acc.isEmergencyFund);
+                        }}
+                      >
+                        <Edit3 size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 28, height: 28 }}
+                        aria-label="Delete account"
+                        onClick={() =>
+                          updateFinance((prev) => ({
+                            ...prev,
+                            accounts: prev.accounts.filter((item) => item.id !== acc.id),
+                          }))
+                        }
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))
+                )
+              )
             )}
           </section>
         </>
@@ -1802,77 +2222,144 @@ export function FinancesPage() {
                 Record big money choices here so your future self can learn from how you thought.
               </p>
             ) : (
-              fin.decisions.map((dec) => (
-                <article
-                  key={dec.id}
-                  className="stack-sm"
-                  style={{
-                    padding: '12px 14px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div className="row-between" style={{ flexWrap: 'wrap' }}>
-                    <div>
-                      <span style={{ fontWeight: 600 }}>{dec.title}</span>
-                      {dec.amount ? (
-                        <span className="text-sm text-muted"> · {fmt(dec.amount)}</span>
-                      ) : null}
-                      <p className="text-xs text-muted">{formatShortDate(dec.createdAt)}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      style={{ width: 28, height: 28 }}
-                      aria-label="Delete decision"
-                      onClick={() =>
-                        updateFinance((prev) => ({
-                          ...prev,
-                          decisions: prev.decisions.filter((item) => item.id !== dec.id),
-                        }))
-                      }
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                  <p className="text-sm text-secondary">{dec.reasoning}</p>
-                  {dec.outcome ? (
-                    <p className="text-xs text-muted">
-                      <strong>Outcome:</strong> {dec.outcome}
-                    </p>
-                  ) : null}
-
-                  {editingOutcomeId === dec.id ? (
-                    <div className="row" style={{ flexWrap: 'wrap' }}>
+              fin.decisions.map((dec) =>
+                editingDecId === dec.id ? (
+                  <div key={dec.id} className="card-quiet stack-sm">
+                    <div className="stat-grid">
                       <input
                         className="input"
-                        style={{ flex: 1, minWidth: 180 }}
-                        placeholder="What happened later? What did you learn?"
-                        value={outcomeDraft}
-                        onChange={(e) => setOutcomeDraft(e.target.value)}
+                        value={edDecTitle}
+                        onChange={(e) => setEdDecTitle(e.target.value)}
+                        placeholder="Decision title"
                       />
+                      <input
+                        type="number"
+                        min={0}
+                        className="input"
+                        value={edDecAmount}
+                        onChange={(e) => setEdDecAmount(e.target.value)}
+                        placeholder={`Amount (${sym}, opt.)`}
+                      />
+                    </div>
+                    <textarea
+                      className="textarea"
+                      style={{ minHeight: 62 }}
+                      value={edDecReason}
+                      onChange={(e) => setEdDecReason(e.target.value)}
+                      placeholder="Reasoning"
+                    />
+                    <input
+                      className="input"
+                      value={edDecOutcome}
+                      onChange={(e) => setEdDecOutcome(e.target.value)}
+                      placeholder="Outcome / lesson (optional)"
+                    />
+                    <div className="row">
                       <button
                         type="button"
                         className="btn btn-primary btn-sm"
-                        onClick={() => handleSaveOutcome(dec.id)}
+                        onClick={() => handleUpdateDecision(dec.id)}
                       >
                         Save
                       </button>
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => setEditingOutcomeId(null)}
+                        onClick={() => setEditingDecId(null)}
                       >
                         Cancel
                       </button>
                     </div>
-                  ) : (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        onClick={() => {
-                          setEditingOutcomeId(dec.id);
+                  </div>
+                ) : (
+                  <article
+                    key={dec.id}
+                    className="stack-sm"
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    <div className="row-between" style={{ flexWrap: 'wrap' }}>
+                      <div>
+                        <span style={{ fontWeight: 600 }}>{dec.title}</span>
+                        {dec.amount ? (
+                          <span className="text-sm text-muted"> · {fmt(dec.amount)}</span>
+                        ) : null}
+                        <p className="text-xs text-muted">{formatShortDate(dec.createdAt)}</p>
+                      </div>
+                      <div className="row" style={{ gap: 2 }}>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Edit decision"
+                          title="Edit decision"
+                          onClick={() => {
+                            setEditingDecId(dec.id);
+                            setEdDecTitle(dec.title);
+                            setEdDecAmount(dec.amount !== undefined ? String(dec.amount) : '');
+                            setEdDecReason(dec.reasoning);
+                            setEdDecOutcome(dec.outcome ?? '');
+                          }}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 28, height: 28 }}
+                          aria-label="Delete decision"
+                          onClick={() =>
+                            updateFinance((prev) => ({
+                              ...prev,
+                              decisions: prev.decisions.filter((item) => item.id !== dec.id),
+                            }))
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-sm text-secondary">{dec.reasoning}</p>
+                    {dec.outcome ? (
+                      <p className="text-xs text-muted">
+                        <strong>Outcome:</strong> {dec.outcome}
+                      </p>
+                    ) : null}
+
+                    {editingOutcomeId === dec.id ? (
+                      <div className="row" style={{ flexWrap: 'wrap' }}>
+                        <input
+                          className="input"
+                          style={{ flex: 1, minWidth: 180 }}
+                          placeholder="What happened later? What did you learn?"
+                          value={outcomeDraft}
+                          onChange={(e) => setOutcomeDraft(e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleSaveOutcome(dec.id)}
+                        >
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => setEditingOutcomeId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            setEditingOutcomeId(dec.id);
                           setOutcomeDraft(dec.outcome ?? '');
                         }}
                       >
@@ -1880,8 +2367,9 @@ export function FinancesPage() {
                       </button>
                     </div>
                   )}
-                </article>
-              ))
+                  </article>
+                )
+              )
             )}
           </section>
         </>

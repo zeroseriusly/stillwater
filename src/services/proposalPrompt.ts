@@ -26,8 +26,8 @@ If you want to suggest saving a life area, goal (with optional tasks/next steps)
 
 Supported types and payloads:
 - "create_life_area": { "name": "...", "description": "...", "color": "#4F6D5A" }
-- "create_goal": { "title": "...", "why": "...", "lifeAreaName": "...", "focused": false, "steps": ["step 1", "step 2"] }
-- "add_goal_step": { "goalId": "...", "goalTitle": "...", "text": "..." }
+- "create_goal": { "title": "...", "why": "...", "lifeAreaName": "...", "focused": false, "steps": ["Level 1 task", { "text": "Level 1 task", "subtasks": [{ "text": "Level 2 subtask", "subtasks": ["Level 3 sub-subtask"] }] }] } (tasks support up to 3 levels deep)
+- "add_goal_step": { "goalId": "...", "goalTitle": "...", "parentStepId": "...", "parentStepText": "...", "text": "...", "subtasks": [...] } (omit parentStepId/parentStepText for a top-level task; max 3 levels deep)
 - "update_goal_status": { "goalId": "...", "goalTitle": "...", "status": "active|paused|completed|let_go", "note": "..." }
 - "create_principle": { "statement": "...", "context": "...", "lifeAreaName": "...", "status": "active|questioning" }
 - "revise_principle": { "principleId": "...", "currentStatement": "...", "statement": "...", "reason": "...", "status": "active|questioning|retired" }

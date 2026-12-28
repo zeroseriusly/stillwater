@@ -5,6 +5,7 @@ import {
   ClipboardPaste,
   Compass,
   Copy,
+  Edit3,
   History,
   KeyRound,
   Plus,
@@ -71,6 +72,8 @@ export function ReflectPage() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSessions, setShowSessions] = useState(false);
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   // Paste AI Updates modal state
   const [pasteModalOpen, setPasteModalOpen] = useState(false);
@@ -374,25 +377,67 @@ export function ReflectPage() {
                     r.id === activeSessionId ? 'var(--accent-soft)' : 'transparent',
                 }}
               >
+                {renamingSessionId === r.id ? (
+                  <div className="row" style={{ flex: 1, gap: 6 }}>
+                    <input
+                      className="input"
+                      style={{ padding: '5px 8px', fontSize: '0.86rem' }}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && renameDraft.trim()) {
+                          saveReflectionSession({ ...r, title: renameDraft.trim() });
+                          setRenamingSessionId(null);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        if (renameDraft.trim()) {
+                          saveReflectionSession({ ...r, title: renameDraft.trim() });
+                        }
+                        setRenamingSessionId(null);
+                      }}
+                    >
+                      Save
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      textAlign: 'left',
+                      flex: 1,
+                      padding: 0,
+                    }}
+                    onClick={() => {
+                      setActiveSessionId(r.id);
+                      setMode(r.mode);
+                      setShowSessions(false);
+                    }}
+                  >
+                    <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>{r.title}</div>
+                    <div className="text-xs text-muted">
+                      {formatShortDate(r.updatedAt)} · {r.messages.length} messages
+                    </div>
+                  </button>
+                )}
                 <button
                   type="button"
-                  style={{
-                    border: 'none',
-                    background: 'transparent',
-                    textAlign: 'left',
-                    flex: 1,
-                    padding: 0,
-                  }}
+                  className="icon-btn"
+                  style={{ width: 28, height: 28 }}
                   onClick={() => {
-                    setActiveSessionId(r.id);
-                    setMode(r.mode);
-                    setShowSessions(false);
+                    setRenamingSessionId(r.id);
+                    setRenameDraft(r.title);
                   }}
+                  aria-label="Rename session"
+                  title="Rename"
                 >
-                  <div style={{ fontWeight: 500, fontSize: '0.9rem' }}>{r.title}</div>
-                  <div className="text-xs text-muted">
-                    {formatShortDate(r.updatedAt)} · {r.messages.length} messages
-                  </div>
+                  <Edit3 size={13} />
                 </button>
                 <button
                   type="button"

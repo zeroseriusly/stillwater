@@ -56,6 +56,14 @@ import { computeDaysAway, findNeglectedPriorities } from '../services/contextBui
 import { syncWithGoogleDrive } from '../services/googleDrive';
 import { parseProposals } from '../services/proposalParser';
 import { createId, nowIso } from '../utils/idAndDate';
+import {
+  addSubtaskInTree,
+  buildStepTreeFromAI,
+  deleteStepInTree,
+  editStepInTree,
+  findStepByIdOrText,
+  toggleStepInTree,
+} from '../utils/stepTree';
 
 interface PendingReflectIntent {
   kind: ReflectionSession['kind'];
@@ -148,13 +156,19 @@ interface AppContextValue {
     linkedPrincipleIds?: string[];
     focused?: boolean;
     firstStep?: string;
-    steps?: string[];
+    steps?: unknown[];
   }) => Promise<Goal>;
   updateGoal: (goal: Goal) => Promise<void>;
   changeGoalStatus: (id: string, status: GoalStatus, note: string) => Promise<void>;
   toggleGoalFocus: (id: string) => Promise<void>;
   touchGoalReviewed: (id: string) => Promise<void>;
-  addGoalStep: (goalId: string, text: string) => Promise<void>;
+  addGoalStep: (
+    goalId: string,
+    text: string,
+    parentStepId?: string | null,
+    nestedRawSubtasks?: unknown
+  ) => Promise<boolean>;
+  editGoalStep: (goalId: string, stepId: string, newText: string) => Promise<void>;
   toggleGoalStep: (goalId: string, stepId: string) => Promise<void>;
   deleteGoalStep: (goalId: string, stepId: string) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
@@ -767,15 +781,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       linkedPrincipleIds?: string[];
       focused?: boolean;
       firstStep?: string;
-      steps?: string[];
+      steps?: unknown[];
     }) => {
       const ts = nowIso();
-      const collectedSteps = [
+      const rawCombined = [
         ...(Array.isArray(input.steps) ? input.steps : []),
-        ...(input.firstStep ? [input.firstStep] : []),
-      ]
-        .map((s) => s.trim())
-        .filter(Boolean);
+        ...(input.firstStep?.trim() ? [input.firstStep.trim()] : []),
+      ];
 
       const goal: Goal = {
         id: createId('goal'),
@@ -785,12 +797,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         linkedPrincipleIds: input.linkedPrincipleIds ?? [],
         status: 'active',
         focused: Boolean(input.focused),
-        steps: collectedSteps.map((text) => ({
-          id: createId('step'),
-          text,
-          done: false,
-          createdAt: ts,
-        })),
+        steps: buildStepTreeFromAI(rawCombined, 1, ts),
         statusHistory: [
           {
             id: createId('gh'),
@@ -889,18 +896,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addGoalStep = useCallback(
-    async (goalId: string, text: string) => {
+    async (
+      goalId: string,
+      text: string,
+      parentStepId: string | null = null,
+      nestedRawSubtasks?: unknown
+    ): Promise<boolean> => {
       const existing = dataRef.current.goals.find((g) => g.id === goalId);
-      if (!existing || !text.trim()) return;
+      if (!existing || !text.trim()) return false;
+      const ts = nowIso();
+      const res = addSubtaskInTree(
+        existing.steps,
+        parentStepId,
+        text,
+        nestedRawSubtasks,
+        1,
+        ts
+      );
+      if (!res.added) {
+        showToast('Subtasks can go up to 3 levels deep.');
+        return false;
+      }
+      const updated: Goal = {
+        ...existing,
+        steps: res.steps,
+        updatedAt: ts,
+        lastReviewedAt: ts,
+      };
+      await saveGoal(updated);
+      setDataSynced((prev) => ({
+        ...prev,
+        goals: prev.goals.map((g) => (g.id === goalId ? updated : g)),
+      }));
+      return true;
+    },
+    [setDataSynced, showToast]
+  );
+
+  const editGoalStep = useCallback(
+    async (goalId: string, stepId: string, newText: string) => {
+      const existing = dataRef.current.goals.find((g) => g.id === goalId);
+      if (!existing || !newText.trim()) return;
       const ts = nowIso();
       const updated: Goal = {
         ...existing,
-        steps: [
-          ...existing.steps,
-          { id: createId('step'), text: text.trim(), done: false, createdAt: ts },
-        ],
+        steps: editStepInTree(existing.steps, stepId, newText),
         updatedAt: ts,
-        lastReviewedAt: ts,
       };
       await saveGoal(updated);
       setDataSynced((prev) => ({
@@ -913,37 +954,41 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const toggleGoalStep = useCallback(
     async (goalId: string, stepId: string) => {
-      const existing = data.goals.find((g) => g.id === goalId);
+      const existing = dataRef.current.goals.find((g) => g.id === goalId);
       if (!existing) return;
       const ts = nowIso();
       const updated: Goal = {
         ...existing,
-        steps: existing.steps.map((s) =>
-          s.id === stepId ? { ...s, done: !s.done, doneAt: !s.done ? ts : undefined } : s
-        ),
+        steps: toggleStepInTree(existing.steps, stepId, ts),
         updatedAt: ts,
         lastReviewedAt: ts,
       };
       await saveGoal(updated);
-      setData((prev) => ({ ...prev, goals: prev.goals.map((g) => (g.id === goalId ? updated : g)) }));
+      setDataSynced((prev) => ({
+        ...prev,
+        goals: prev.goals.map((g) => (g.id === goalId ? updated : g)),
+      }));
     },
-    [data.goals]
+    [setDataSynced]
   );
 
   const deleteGoalStep = useCallback(
     async (goalId: string, stepId: string) => {
-      const existing = data.goals.find((g) => g.id === goalId);
+      const existing = dataRef.current.goals.find((g) => g.id === goalId);
       if (!existing) return;
       const ts = nowIso();
       const updated: Goal = {
         ...existing,
-        steps: existing.steps.filter((s) => s.id !== stepId),
+        steps: deleteStepInTree(existing.steps, stepId),
         updatedAt: ts,
       };
       await saveGoal(updated);
-      setData((prev) => ({ ...prev, goals: prev.goals.map((g) => (g.id === goalId ? updated : g)) }));
+      setDataSynced((prev) => ({
+        ...prev,
+        goals: prev.goals.map((g) => (g.id === goalId ? updated : g)),
+      }));
     },
-    [data.goals]
+    [setDataSynced]
   );
 
   const removeGoal = useCallback(
@@ -1171,8 +1216,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const goalId = resolveGoalId(p);
           const text = typeof p.text === 'string' ? p.text : proposal.summary;
           if (goalId) {
-            await addGoalStep(goalId, text);
-            showToast('Next step added to your goal.');
+            const goal = dataRef.current.goals.find((g) => g.id === goalId);
+            const parentQuery = {
+              id: typeof p.parentStepId === 'string' ? p.parentStepId : undefined,
+              text: typeof p.parentStepText === 'string' ? p.parentStepText : undefined,
+            };
+            const foundParent =
+              goal && (parentQuery.id || parentQuery.text)
+                ? findStepByIdOrText(goal.steps, parentQuery)
+                : null;
+            const parentId = foundParent && foundParent.depth < 3 ? foundParent.step.id : null;
+            await addGoalStep(goalId, text, parentId, p.subtasks);
+            showToast(
+              parentId
+                ? 'Subtask added to your goal.'
+                : foundParent && foundParent.depth >= 3
+                  ? 'Max 3 levels reached — added as a top-level task.'
+                  : 'Task added to your goal.'
+            );
           } else {
             showToast('Goal not found — saved suggestion as a journal note.');
             await addEntry({ text, kind: 'thought' });
@@ -1193,9 +1254,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         case 'create_goal': {
           const title = typeof p.title === 'string' ? p.title : proposal.summary;
           const why = typeof p.why === 'string' ? p.why : '';
-          const steps = Array.isArray(p.steps)
-            ? p.steps.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
-            : [];
+          const steps = Array.isArray(p.steps) ? p.steps : [];
           const firstStep = typeof p.firstStep === 'string' ? p.firstStep : undefined;
           await addGoal({
             title,
@@ -1558,6 +1617,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     toggleGoalFocus,
     touchGoalReviewed,
     addGoalStep,
+    editGoalStep,
     toggleGoalStep,
     deleteGoalStep,
     removeGoal,
