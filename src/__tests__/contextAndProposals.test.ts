@@ -127,6 +127,7 @@ describe('context builder & proposal parser', () => {
     expect(prompt).toContain('non-judgmental');
     expect(prompt).toContain('Choose clarity over urgency.');
     expect(prompt).toContain('Walk outdoors every morning');
+    expect(prompt).toContain('Guided by principle: "Choose clarity over urgency."');
   });
 
   it('extracts valid proposal blocks and strips them from visible text', () => {

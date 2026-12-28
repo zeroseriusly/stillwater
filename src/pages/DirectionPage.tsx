@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Compass,
   Edit3,
   History,
   MessageCircle,
@@ -281,6 +282,7 @@ export function DirectionPage() {
   const [goalTitle, setGoalTitle] = useState('');
   const [goalWhy, setGoalWhy] = useState('');
   const [goalAreaId, setGoalAreaId] = useState('');
+  const [goalPrincipleId, setGoalPrincipleId] = useState('');
   const [goalFirstStep, setGoalFirstStep] = useState('');
   const [goalFocus, setGoalFocus] = useState(true);
   const [stepDrafts, setStepDrafts] = useState<Record<string, string>>({});
@@ -290,6 +292,11 @@ export function DirectionPage() {
   const [editGoalTitle, setEditGoalTitle] = useState('');
   const [editGoalWhy, setEditGoalWhy] = useState('');
   const [editGoalAreaId, setEditGoalAreaId] = useState('');
+  const [editGoalPrincipleId, setEditGoalPrincipleId] = useState('');
+
+  // Goal status menu & expandable history
+  const [openStatusMenuId, setOpenStatusMenuId] = useState<string | null>(null);
+  const [expandedGoalHistory, setExpandedGoalHistory] = useState<Record<string, boolean>>({});
 
   // Goal status modal
   const [statusModal, setStatusModal] = useState<{ goal: Goal; target: GoalStatus } | null>(null);
@@ -324,6 +331,14 @@ export function DirectionPage() {
 
   const areaMap = useMemo(() => new Map(data.lifeAreas.map((a) => [a.id, a])), [data.lifeAreas]);
   const activeAreas = useMemo(() => data.lifeAreas.filter((a) => !a.archived), [data.lifeAreas]);
+  const principleMap = useMemo(
+    () => new Map(data.principles.map((p) => [p.id, p])),
+    [data.principles]
+  );
+  const linkablePrinciples = useMemo(
+    () => data.principles.filter((p) => p.status !== 'retired'),
+    [data.principles]
+  );
 
   const filteredGoals = useMemo(
     () => data.goals.filter((g) => g.status === goalFilter),
@@ -337,12 +352,14 @@ export function DirectionPage() {
       title: goalTitle,
       why: goalWhy,
       lifeAreaId: goalAreaId || undefined,
+      linkedPrincipleIds: goalPrincipleId ? [goalPrincipleId] : [],
       focused: goalFocus,
       firstStep: goalFirstStep,
     });
     setGoalTitle('');
     setGoalWhy('');
     setGoalAreaId('');
+    setGoalPrincipleId('');
     setGoalFirstStep('');
     setGoalFocus(true);
     setShowNewGoal(false);
@@ -353,6 +370,7 @@ export function DirectionPage() {
     setEditGoalTitle(g.title);
     setEditGoalWhy(g.why);
     setEditGoalAreaId(g.lifeAreaId ?? '');
+    setEditGoalPrincipleId(g.linkedPrincipleIds[0] ?? '');
   };
 
   const saveEditGoal = async (g: Goal) => {
@@ -362,6 +380,7 @@ export function DirectionPage() {
       title: editGoalTitle.trim(),
       why: editGoalWhy.trim(),
       lifeAreaId: editGoalAreaId || undefined,
+      linkedPrincipleIds: editGoalPrincipleId ? [editGoalPrincipleId] : [],
     });
     setEditingGoalId(null);
   };
@@ -448,8 +467,8 @@ export function DirectionPage() {
         <div>
           <h1>Direction</h1>
           <p className="page-subtitle">
-            Goals connected to their purpose (with up to 3 levels of subtasks), evolving
-            principles, and life areas.
+            Goals connected to their purpose, living principles, and the areas of life that matter
+            to you.
           </p>
         </div>
 
@@ -582,6 +601,26 @@ export function DirectionPage() {
                   />
                 </div>
               </div>
+              {linkablePrinciples.length > 0 && (
+                <div className="field">
+                  <label className="field-label" htmlFor="goal-principle">
+                    Guided by principle (optional)
+                  </label>
+                  <select
+                    id="goal-principle"
+                    className="select"
+                    value={goalPrincipleId}
+                    onChange={(e) => setGoalPrincipleId(e.target.value)}
+                  >
+                    <option value="">None</option>
+                    {linkablePrinciples.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.statement.length > 70 ? `${p.statement.slice(0, 70)}…` : p.statement}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
               <label className="row text-sm text-secondary" style={{ cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -607,13 +646,34 @@ export function DirectionPage() {
 
           {filteredGoals.length === 0 ? (
             <div className="card-quiet empty-state">
-              <p className="text-sm">No {goalFilter.replace('_', ' ')} goals here yet.</p>
+              {goalFilter === 'active' ? (
+                <>
+                  <p className="text-sm">
+                    No active goals here yet — even one small thing you care about (like ‘Walk 20
+                    minutes daily’ or ‘Read before bed’) is enough to begin.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setShowNewGoal(true)}
+                  >
+                    <Plus size={14} /> Add your first goal
+                  </button>
+                </>
+              ) : (
+                <p className="text-sm">No {goalFilter.replace('_', ' ')} goals here yet.</p>
+              )}
             </div>
           ) : (
             <div className="stack-md">
               {filteredGoals.map((goal) => {
                 const area = goal.lifeAreaId ? areaMap.get(goal.lifeAreaId) : undefined;
+                const linkedPrinciples = goal.linkedPrincipleIds
+                  .map((id) => principleMap.get(id))
+                  .filter((p): p is Principle => Boolean(p));
                 const isEditingGoal = editingGoalId === goal.id;
+                const isStatusMenuOpen = openStatusMenuId === goal.id;
+                const goalHistoryOpen = Boolean(expandedGoalHistory[goal.id]);
 
                 return (
                   <article key={goal.id} className="card stack-md">
@@ -645,6 +705,23 @@ export function DirectionPage() {
                             </option>
                           ))}
                         </select>
+                        {linkablePrinciples.length > 0 && (
+                          <select
+                            aria-label="Edit guided principle"
+                            className="select"
+                            value={editGoalPrincipleId}
+                            onChange={(e) => setEditGoalPrincipleId(e.target.value)}
+                          >
+                            <option value="">Guided by principle (optional)</option>
+                            {linkablePrinciples.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.statement.length > 70
+                                  ? `${p.statement.slice(0, 70)}…`
+                                  : p.statement}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                         <div className="row">
                           <button
                             type="button"
@@ -681,6 +758,28 @@ export function DirectionPage() {
                             )}
                           </div>
                           {goal.why && <p className="text-sm text-muted">{goal.why}</p>}
+                          {linkedPrinciples.map((lp) => (
+                            <button
+                              key={lp.id}
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              style={{
+                                alignSelf: 'flex-start',
+                                padding: '2px 0',
+                                fontSize: '0.8rem',
+                                color: 'var(--accent)',
+                                whiteSpace: 'normal',
+                                textAlign: 'left',
+                                height: 'auto',
+                              }}
+                              onClick={() => setSubTab('principles')}
+                            >
+                              <Compass size={12} style={{ flexShrink: 0 }} />
+                              <span>
+                                Guided by: <em className="font-serif">“{lp.statement}”</em>
+                              </span>
+                            </button>
+                          ))}
                         </div>
 
                         <div className="row" style={{ gap: 4 }}>
@@ -738,7 +837,7 @@ export function DirectionPage() {
                           <input
                             className="input"
                             style={{ padding: '7px 10px', fontSize: '0.86rem' }}
-                            placeholder="Add a task (use + on any task for up to 3 levels)..."
+                            placeholder="Add a small next step..."
                             value={stepDrafts[goal.id] ?? ''}
                             onChange={(e) =>
                               setStepDrafts((prev) => ({ ...prev, [goal.id]: e.target.value }))
@@ -763,59 +862,128 @@ export function DirectionPage() {
 
                     {/* Status actions */}
                     <div
-                      className="row-wrap"
-                      style={{ paddingTop: 4, borderTop: '1px solid var(--border)' }}
+                      className="stack-sm"
+                      style={{ paddingTop: 6, borderTop: '1px solid var(--border)', gap: 8 }}
                     >
-                      {goal.status === 'active' ? (
-                        <>
+                      <div className="row-wrap" style={{ gap: 6, alignItems: 'center' }}>
+                        {goal.status === 'active' ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              aria-expanded={isStatusMenuOpen}
+                              onClick={() =>
+                                setOpenStatusMenuId(isStatusMenuOpen ? null : goal.id)
+                              }
+                            >
+                              Status {isStatusMenuOpen ? '▴' : '▾'}
+                            </button>
+                            {isStatusMenuOpen && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => {
+                                    setOpenStatusMenuId(null);
+                                    setStatusModal({ goal, target: 'completed' });
+                                    setStatusNote('');
+                                  }}
+                                >
+                                  Complete
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => {
+                                    setOpenStatusMenuId(null);
+                                    setStatusModal({ goal, target: 'paused' });
+                                    setStatusNote('');
+                                  }}
+                                >
+                                  Pause gently
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  onClick={() => {
+                                    setOpenStatusMenuId(null);
+                                    setStatusModal({ goal, target: 'let_go' });
+                                    setStatusNote('');
+                                  }}
+                                >
+                                  Let go
+                                </button>
+                              </>
+                            )}
+                          </>
+                        ) : (
                           <button
                             type="button"
-                            className="btn btn-ghost btn-sm"
+                            className="btn btn-secondary btn-sm"
                             onClick={() => {
-                              setStatusModal({ goal, target: 'completed' });
+                              setStatusModal({ goal, target: 'active' });
                               setStatusNote('');
                             }}
                           >
-                            Complete
+                            Resume this goal
                           </button>
+                        )}
+                        {goal.statusHistory.length > 1 && (
                           <button
                             type="button"
                             className="btn btn-ghost btn-sm"
-                            onClick={() => {
-                              setStatusModal({ goal, target: 'paused' });
-                              setStatusNote('');
-                            }}
+                            style={{ marginLeft: 'auto', fontSize: '0.78rem' }}
+                            aria-expanded={goalHistoryOpen}
+                            onClick={() =>
+                              setExpandedGoalHistory((prev) => ({
+                                ...prev,
+                                [goal.id]: !goalHistoryOpen,
+                              }))
+                            }
                           >
-                            Pause gently
+                            <History size={12} />
+                            Last changed{' '}
+                            {formatShortDate(
+                              goal.statusHistory[goal.statusHistory.length - 1].createdAt
+                            )}{' '}
+                            {goalHistoryOpen ? '▴' : '▾'}
                           </button>
-                          <button
-                            type="button"
-                            className="btn btn-ghost btn-sm"
-                            onClick={() => {
-                              setStatusModal({ goal, target: 'let_go' });
-                              setStatusNote('');
-                            }}
-                          >
-                            Let go
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => {
-                            setStatusModal({ goal, target: 'active' });
-                            setStatusNote('');
-                          }}
-                        >
-                          Resume this goal
-                        </button>
-                      )}
-                      {goal.statusHistory.length > 1 && (
-                        <span className="text-xs text-muted" style={{ marginLeft: 'auto' }}>
-                          Last changed{' '}
-                          {formatShortDate(goal.statusHistory[goal.statusHistory.length - 1].createdAt)}
-                        </span>
+                        )}
+                      </div>
+
+                      {goalHistoryOpen && goal.statusHistory.length > 1 && (
+                        <div className="stack-sm" style={{ gap: 8, paddingTop: 2 }}>
+                          {[...goal.statusHistory].reverse().map((h) => {
+                            const label =
+                              !h.from
+                                ? 'Started'
+                                : h.to === 'completed'
+                                  ? 'Completed'
+                                  : h.to === 'paused'
+                                    ? 'Paused gently'
+                                    : h.to === 'let_go'
+                                      ? 'Let go'
+                                      : 'Resumed';
+                            return (
+                              <div
+                                key={h.id}
+                                style={{
+                                  paddingLeft: 12,
+                                  borderLeft: '2px solid var(--border-strong)',
+                                }}
+                              >
+                                <p className="text-xs text-muted">
+                                  {formatShortDate(h.createdAt)} · {label}
+                                </p>
+                                {h.note && (
+                                  <p className="text-xs text-secondary" style={{ marginTop: 2 }}>
+                                    {h.note}
+                                  </p>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
                   </article>
@@ -927,6 +1095,13 @@ export function DirectionPage() {
                 No principles written down yet. Start with one small truth you’ve earned through
                 experience.
               </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setShowNewPrinciple(true)}
+              >
+                <Plus size={14} /> Write your first principle
+              </button>
             </div>
           ) : (
             principleGroups.map((group) => {

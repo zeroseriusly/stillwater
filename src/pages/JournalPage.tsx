@@ -9,6 +9,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useApp } from '../state/AppContext';
 import type { EntryKind, JournalEntry } from '../types/models';
@@ -43,7 +44,9 @@ export function JournalPage() {
     updateEntry,
     toggleEntryMilestone,
     removeEntry,
+    addPrinciple,
     openReflectWithPrompt,
+    showToast,
   } = useApp();
 
   const [view, setView] = useState<'entries' | 'timeline'>('entries');
@@ -68,6 +71,11 @@ export function JournalPage() {
   const [editAreaId, setEditAreaId] = useState('');
   const [editGoalId, setEditGoalId] = useState('');
   const [editTagsRaw, setEditTagsRaw] = useState('');
+
+  // Promote Lesson/Struggle to Principle modal state
+  const [promotingEntry, setPromotingEntry] = useState<JournalEntry | null>(null);
+  const [promoteStatement, setPromoteStatement] = useState('');
+  const [promoteContext, setPromoteContext] = useState('');
 
   const areaMap = useMemo(() => new Map(data.lifeAreas.map((a) => [a.id, a])), [data.lifeAreas]);
   const goalMap = useMemo(() => new Map(data.goals.map((g) => [g.id, g])), [data.goals]);
@@ -256,6 +264,34 @@ export function JournalPage() {
       starterPrompt: `Look back at my life timeline for ${label}. Help me see the story of this period: what I prioritized, what shifted, any recurring patterns, and what seems worth carrying forward.\n\nRecorded events:\n${bulletList}`,
       autoSend: true,
     });
+  };
+
+  const openPromoteModal = (entry: JournalEntry) => {
+    setPromotingEntry(entry);
+    setPromoteStatement(entry.text);
+    setPromoteContext(`Born from a journal ${entry.kind ?? 'note'} on ${formatShortDate(entry.createdAt)}`);
+  };
+
+  const handleSavePromotedPrinciple = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!promotingEntry || !promoteStatement.trim()) return;
+    const normalized = promoteStatement.trim().toLowerCase();
+    const exists = data.principles.some(
+      (p) => p.status !== 'retired' && p.statement.trim().toLowerCase() === normalized
+    );
+    if (exists) {
+      showToast('You already have this principle saved in Direction.');
+      setPromotingEntry(null);
+      return;
+    }
+    await addPrinciple({
+      statement: promoteStatement.trim(),
+      context: promoteContext.trim(),
+      lifeAreaId: promotingEntry.lifeAreaId,
+      status: 'active',
+    });
+    setPromotingEntry(null);
+    showToast('Saved as a living principle in Direction.');
   };
 
   return (
@@ -603,22 +639,34 @@ export function JournalPage() {
                           </span>
                         ))}
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        style={{ padding: '4px 8px', fontSize: '0.79rem' }}
-                        onClick={() =>
-                          openReflectWithPrompt({
-                            kind: 'general',
-                            title: 'Reflect on a journal note',
-                            mode: 'thinking_partner',
-                            starterPrompt: `Help me reflect more deeply on this entry from ${formatShortDate(entry.createdAt)}:\n\n"${entry.text}"\n\nWhat patterns, blind spots, or quiet lessons might I be missing?`,
-                            autoSend: true,
-                          })
-                        }
-                      >
-                        <MessageCircle size={13} /> Reflect on this
-                      </button>
+                      <div className="row-wrap" style={{ gap: 4 }}>
+                        {(entry.kind === 'lesson' || entry.kind === 'struggle') && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ padding: '4px 8px', fontSize: '0.79rem' }}
+                            onClick={() => openPromoteModal(entry)}
+                          >
+                            <Compass size={13} /> Save as Principle
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ padding: '4px 8px', fontSize: '0.79rem' }}
+                          onClick={() =>
+                            openReflectWithPrompt({
+                              kind: 'general',
+                              title: 'Reflect on a journal note',
+                              mode: 'thinking_partner',
+                              starterPrompt: `Help me reflect more deeply on this entry from ${formatShortDate(entry.createdAt)}:\n\n"${entry.text}"\n\nWhat patterns, blind spots, or quiet lessons might I be missing?`,
+                              autoSend: true,
+                            })
+                          }
+                        >
+                          <MessageCircle size={13} /> Reflect on this
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -692,6 +740,76 @@ export function JournalPage() {
               </section>
             ))
           )}
+        </div>
+      )}
+
+      {/* Save as Principle Modal */}
+      {promotingEntry && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Turn into a living principle"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPromotingEntry(null);
+          }}
+        >
+          <form
+            className="modal-panel"
+            style={{ maxWidth: 480 }}
+            onSubmit={handleSavePromotedPrinciple}
+          >
+            <div className="modal-header">
+              <h3>Turn into a living principle</h3>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPromotingEntry(null)}
+                aria-label="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="field">
+                <label className="field-label" htmlFor="promote-statement">
+                  Principle statement
+                </label>
+                <textarea
+                  id="promote-statement"
+                  className="textarea"
+                  style={{ minHeight: 82 }}
+                  placeholder="Distill this into one calm sentence you want to remember..."
+                  value={promoteStatement}
+                  onChange={(e) => setPromoteStatement(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="promote-context">
+                  Where it came from (optional)
+                </label>
+                <input
+                  id="promote-context"
+                  className="input"
+                  value={promoteContext}
+                  onChange={(e) => setPromoteContext(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setPromotingEntry(null)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary">
+                Save Principle
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

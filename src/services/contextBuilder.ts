@@ -68,6 +68,7 @@ export function buildLifeContextSnapshot(
   const maxEntries = options.maxEntries ?? 12;
   const staleDays = options.includeNeglectedDays ?? data.settings.staleGoalDays ?? 14;
   const areaMap = new Map(data.lifeAreas.map((a) => [a.id, a.name]));
+  const principleMap = new Map(data.principles.map((p) => [p.id, p.statement]));
 
   const lines: string[] = [];
 
@@ -108,6 +109,16 @@ export function buildLifeContextSnapshot(
       const area = g.lifeAreaId ? ` [${areaMap.get(g.lifeAreaId) ?? ''}]` : '';
       lines.push(`- [id:${g.id}] ${g.title}${focusLabel}${area}`);
       if (g.why) lines.push(`  Why: ${g.why}`);
+      if (g.linkedPrincipleIds.length > 0) {
+        const linkedStatements = g.linkedPrincipleIds
+          .map((id) => principleMap.get(id))
+          .filter((s): s is string => Boolean(s));
+        if (linkedStatements.length > 0) {
+          lines.push(
+            `  Guided by principle: ${linkedStatements.map((s) => `"${s}"`).join('; ')}`
+          );
+        }
+      }
       if (g.steps.length > 0) {
         lines.push('  Tasks / subtasks:');
         lines.push(

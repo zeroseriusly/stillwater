@@ -21,7 +21,6 @@ const PRINCIPLE_IDEAS = [
 export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean }) {
   const {
     data,
-    secrets,
     completeOnboarding,
     finishGuidedOnboarding,
     closeReopenedOnboarding,
@@ -47,7 +46,6 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
   const [income, setIncome] = useState('');
   const [needs, setNeeds] = useState('');
   const [safeCash, setSafeCash] = useState('');
-  const [geminiKey, setGeminiKey] = useState(secrets.geminiApiKey);
 
   // Path B state ("Set up by talking to AI")
   const [aiPaste, setAiPaste] = useState('');
@@ -88,7 +86,6 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
           monthlyNeeds: Number(needs) > 0 ? Number(needs) : undefined,
           emergencyFundCurrent: Number(safeCash) > 0 ? Number(safeCash) : undefined,
         },
-        geminiApiKey: geminiKey.trim() || undefined,
       });
     } finally {
       setBusy(false);
@@ -112,7 +109,7 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
     const preview = parseProposals(trimmed);
     if (preview.proposals.length === 0) {
       setAiError(
-        'No Stillwater update cards found in that reply. Ask the AI to finish with the stillwater-proposals code block, then paste it again.'
+        'No Stillwater updates found in that reply. Ask the AI to include its Stillwater summary at the end, then paste it again.'
       );
       return;
     }
@@ -213,21 +210,31 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
                 <Sparkles size={16} />
                 Let’s Start (2-min guided setup)
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={busy}
-                onClick={() => setMode('ai')}
-              >
-                <ClipboardPaste size={16} />
-                Set up by talking to AI
-              </button>
+              {!isReopened && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={busy}
+                  onClick={() => completeOnboarding(true)}
+                >
+                  Explore with sample data
+                </button>
+              )}
             </div>
 
             <div
               className="row-wrap"
               style={{ justifyContent: 'center', gap: 14, paddingTop: 4 }}
             >
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={busy}
+                onClick={() => setMode('ai')}
+              >
+                <ClipboardPaste size={14} />
+                Set up by talking to AI
+              </button>
               {isReopened ? (
                 <button
                   type="button"
@@ -237,24 +244,14 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
                   Return to Stillwater
                 </button>
               ) : (
-                <>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={busy}
-                    onClick={() => completeOnboarding(true)}
-                  >
-                    Explore with sample data
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    disabled={busy}
-                    onClick={() => completeOnboarding(false)}
-                  >
-                    Skip — start blank
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={busy}
+                  onClick={() => completeOnboarding(false)}
+                >
+                  Skip — start blank
+                </button>
               )}
             </div>
           </>
@@ -435,10 +432,10 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
             {step === 4 && (
               <div className="stack-md">
                 <div>
-                  <h2>Quick Money Pulse & AI</h2>
+                  <h2>Quick Money Pulse (optional)</h2>
                   <p className="text-sm text-muted">
-                    Completely optional — you can fill or change these anytime in Finances and
-                    Settings.
+                    Completely optional — add rough numbers now or skip straight in and fill
+                    Finances anytime.
                   </p>
                 </div>
 
@@ -487,24 +484,10 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
                   </div>
                 </div>
 
-                <div className="field">
-                  <label className="field-label" htmlFor="onb-gemini">
-                    Free Gemini API Key (optional)
-                  </label>
-                  <input
-                    id="onb-gemini"
-                    type="password"
-                    className="input"
-                    placeholder="AIza... (or skip and use Copy & Paste anytime)"
-                    value={geminiKey}
-                    onChange={(e) => setGeminiKey(e.target.value)}
-                    autoComplete="off"
-                  />
-                  <span className="field-hint">
-                    Saved only on this device. You can always use ChatGPT or Gemini for free with
-                    Copy Context &amp; Paste AI Updates.
-                  </span>
-                </div>
+                <p className="text-xs text-muted" style={{ lineHeight: 1.55 }}>
+                  Everything stays private on this device. Whenever you’re ready for AI reflection,
+                  open the Reflect tab.
+                </p>
               </div>
             )}
 
@@ -582,7 +565,7 @@ export function WelcomeOnboarding({ isReopened = false }: { isReopened?: boolean
                 id="onb-ai-paste"
                 className="textarea"
                 style={{ minHeight: 130 }}
-                placeholder="Paste the AI's final reply (including its stillwater-proposals code block)..."
+                placeholder="Paste the AI's full final reply here..."
                 value={aiPaste}
                 onChange={(e) => {
                   setAiPaste(e.target.value);

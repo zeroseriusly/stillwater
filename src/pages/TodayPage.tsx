@@ -113,8 +113,14 @@ export function TodayPage() {
 
   const [quickText, setQuickText] = useState('');
   const [quickKind, setQuickKind] = useState<EntryKind | undefined>(undefined);
+  const [quickCaptureFocused, setQuickCaptureFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [expandedGoals, setExpandedGoals] = useState<Record<string, boolean>>({});
+  const [stepsDoneToday, setStepsDoneToday] = useState(0);
+  const [principleOffset, setPrincipleOffset] = useState(0);
+
+  const showQuickControls =
+    quickCaptureFocused || quickText.trim().length > 0 || quickKind !== undefined;
 
   const showResumeCard = !resumeDismissed && daysAway >= data.settings.absenceThresholdDays;
 
@@ -128,12 +134,25 @@ export function TodayPage() {
     [data.principles]
   );
 
-  const anchorPrinciple = activePrinciples[0];
+  const todayDayIndex = useMemo(() => {
+    const d = new Date();
+    return Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000);
+  }, []);
+
+  const anchorPrinciple =
+    activePrinciples.length > 0
+      ? activePrinciples[(todayDayIndex + principleOffset) % activePrinciples.length]
+      : undefined;
   const quietNeglectedGoal = neglectedGoals[0];
   const areaMap = useMemo(
     () => new Map(data.lifeAreas.map((a) => [a.id, a])),
     [data.lifeAreas]
   );
+
+  const handleToggleTodayStep = async (goalId: string, stepId: string) => {
+    await toggleGoalStep(goalId, stepId);
+    setStepsDoneToday((c) => c + 1);
+  };
 
   const handleQuickSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,6 +162,7 @@ export function TodayPage() {
       await addEntry({ text: quickText, kind: quickKind });
       setQuickText('');
       setQuickKind(undefined);
+      setQuickCaptureFocused(false);
     } finally {
       setSaving(false);
     }
@@ -151,7 +171,7 @@ export function TodayPage() {
   const handleStartResume = () => {
     openReflectWithPrompt({
       kind: 'resume',
-      title: daysAway > 0 ? `Welcome back (${daysAway} days)` : 'Recalibrate & Resume',
+      title: daysAway > 0 ? `Welcome back (${daysAway} days)` : 'Calm Check-in',
       mode: 'adaptive',
       starterPrompt: buildResumePrompt(data, daysAway),
       autoSend: true,
@@ -325,9 +345,14 @@ export function TodayPage() {
               : 'A calm snapshot of your direction, your thoughts, and one small step forward.'}
           </p>
         </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={handleStartResume}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          title="Calm life check-in with AI"
+          onClick={handleStartResume}
+        >
           <Compass size={15} />
-          Recalibrate
+          Check in
         </button>
       </header>
 
@@ -411,29 +436,36 @@ export function TodayPage() {
 
         <textarea
           className="textarea"
-          style={{ minHeight: 74 }}
+          style={{ minHeight: showQuickControls ? 74 : 52 }}
           placeholder="What’s on your mind right now? A thought, a small lesson, a decision, or just how today feels..."
           value={quickText}
+          onFocus={() => setQuickCaptureFocused(true)}
           onChange={(e) => setQuickText(e.target.value)}
         />
 
-        <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
-          <div className="pill-row">
-            {QUICK_KINDS.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                className={`pill ${quickKind === k.id ? 'active' : ''}`}
-                onClick={() => setQuickKind(quickKind === k.id ? undefined : k.id)}
-              >
-                {k.label}
-              </button>
-            ))}
+        {showQuickControls && (
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div className="pill-row">
+              {QUICK_KINDS.map((k) => (
+                <button
+                  key={k.id}
+                  type="button"
+                  className={`pill ${quickKind === k.id ? 'active' : ''}`}
+                  onClick={() => setQuickKind(quickKind === k.id ? undefined : k.id)}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="submit"
+              className="btn btn-primary btn-sm"
+              disabled={saving || !quickText.trim()}
+            >
+              {saving ? 'Saving...' : 'Save note'}
+            </button>
           </div>
-          <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !quickText.trim()}>
-            {saving ? 'Saving...' : 'Save note'}
-          </button>
-        </div>
+        )}
       </form>
 
       {/* Upcoming Payments Whisper (only shown when something is due within 3 days) */}
@@ -511,6 +543,14 @@ export function TodayPage() {
           </button>
         </div>
 
+        {stepsDoneToday > 0 && (
+          <p className="text-xs" style={{ color: 'var(--accent)', marginTop: -8 }}>
+            {stepsDoneToday === 1
+              ? 'Nice — one real step moved forward today.'
+              : `${stepsDoneToday} real steps moved forward today — steady progress.`}
+          </p>
+        )}
+
         {focusedGoals.length === 0 ? (
           <div className="card-quiet empty-state">
             <p className="text-sm">
@@ -557,7 +597,7 @@ export function TodayPage() {
                         <OpenStepTree
                           goalId={goal.id}
                           steps={goal.steps}
-                          onToggle={toggleGoalStep}
+                          onToggle={handleToggleTodayStep}
                         />
                       ) : (
                         firstOpen && (
@@ -565,7 +605,7 @@ export function TodayPage() {
                             <button
                               type="button"
                               className="step-check"
-                              onClick={() => toggleGoalStep(goal.id, firstOpen.id)}
+                              onClick={() => handleToggleTodayStep(goal.id, firstOpen.id)}
                               aria-label={`Mark "${firstOpen.text}" done`}
                             />
                             <span className="step-text">{firstOpen.text}</span>
@@ -668,13 +708,24 @@ export function TodayPage() {
         <section className="card-quiet stack-sm">
           <div className="row-between">
             <span className="section-label">Principle to remember</span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setActiveTab('direction')}
-            >
-              All principles
-            </button>
+            <div className="row" style={{ gap: 2 }}>
+              {activePrinciples.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setPrincipleOffset((n) => n + 1)}
+                >
+                  Another
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setActiveTab('direction')}
+              >
+                All principles
+              </button>
+            </div>
           </div>
           <p
             className="font-serif"

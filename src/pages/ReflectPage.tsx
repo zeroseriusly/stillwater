@@ -296,12 +296,18 @@ export function ReflectPage() {
               ← Back to Finances
             </button>
           )}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={handleCopyContext}>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title="Copy your goals, notes, and principles to paste into ChatGPT, Gemini, or Claude"
+            onClick={handleCopyContext}
+          >
             <Copy size={14} /> Copy Context
           </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
+            title="Paste a reply from ChatGPT, Gemini, or Claude to approve suggested updates"
             onClick={() => {
               setPasteHint(null);
               setPasteModalOpen(true);
@@ -781,7 +787,7 @@ export function ReflectPage() {
                   id="paste-ai-textarea"
                   className="textarea"
                   style={{ minHeight: 160 }}
-                  placeholder="Paste the full AI reply here (including its code block)..."
+                  placeholder="Paste the full reply from ChatGPT, Gemini, or Claude here..."
                   value={pasteText}
                   onChange={(e) => {
                     setPasteText(e.target.value);
